@@ -28,6 +28,7 @@
     "dexie": "^4.0.11",
     "dexie-react-hooks": "^1.1.7",
     "html5-qrcode": "^2.3.8",
+    "libphonenumber-js": "^1.13.19",
     "lucide-react": "^0.475.0",
     "next": "15.5.31",
     "qrcode": "^1.5.4",

@@ -114,6 +114,12 @@ export function OrderImageModal({
               message={shareText}
               imageDataUrl={image?.dataUrl ?? null}
               relatedEntity={{ type: "purchase_order", id: order.id }}
+              purpose="pedido_proveedor"
+              templateParams={[
+                supplier.contactName ?? supplier.name,
+                order.number,
+                formatMoney(order.totalCents, { currency: business.currency }),
+              ]}
               disabled={!image}
             />
           ) : null}

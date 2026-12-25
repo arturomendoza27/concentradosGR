@@ -60,7 +60,7 @@ const OPERATION_NAV: NavItem[] = [
 
 const MANAGEMENT_NAV: NavItem[] = [
   { href: "/reportes", label: "Reportes", shortLabel: "Reportes", icon: BarChart3, permission: "reports.view", description: "Utilidad, cartera y auditoría" },
-  { href: "/configuracion/whatsapp", label: "WhatsApp", shortLabel: "WhatsApp", icon: MessageCircle, permission: "settings.manage", description: "Dispositivo vinculado y cola de envíos" },
+  { href: "/configuracion/whatsapp", label: "WhatsApp", shortLabel: "WhatsApp", icon: MessageCircle, permission: "settings.manage", description: "Baileys, Meta Cloud API y cola de envíos" },
   { href: "/ajustes", label: "Ajustes", shortLabel: "Ajustes", icon: Settings, permission: "settings.manage", description: "Negocio, PWA y sincronización" },
 ];
 

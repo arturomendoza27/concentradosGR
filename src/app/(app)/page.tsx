@@ -25,6 +25,8 @@ import { getActiveCashSession, getExpectedCash } from "@/lib/domain/cash";
 import { getDashboardData, type DashboardData } from "@/lib/domain/reports";
 import { baseUnitLabel, ORDER_STATUS_LABELS, ROLE_LABELS } from "@/lib/domain/labels";
 import { formatDate, formatMoney, formatPercent, formatQty, formatTime } from "@/lib/format";
+import { isWhatsAppEnabled } from "@/lib/whatsapp/api";
+import { WhatsAppUsageCard } from "@/components/whatsapp/whatsapp-usage-card";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
@@ -206,6 +208,7 @@ export default function DashboardPage() {
   const canReceive = can(role, "receipts.manage");
   const canOrder = can(role, "orders.manage");
   const canManageCash = can(role, "cash.manage");
+  const whatsappEnabled = isWhatsAppEnabled();
   const firstName = (user?.name ?? "equipo").split(" ")[0];
 
   if (!data) return <DashboardSkeleton />;
@@ -433,6 +436,7 @@ export default function DashboardPage() {
 
         <div className="space-y-6">
           {canManageCash ? <CashCard canManage={canManageCash} /> : null}
+          {whatsappEnabled ? <WhatsAppUsageCard /> : null}
 
           {canProfit ? (
             <Card>

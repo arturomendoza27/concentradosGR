@@ -3,6 +3,8 @@
 Microservicio Node.js que mantiene una sesión de **WhatsApp Web con Baileys** para la PWA de ConcentradosGR/TiendaControl. Permite vincular una cuenta por **código QR** y enviar mensajes de texto, imágenes y documentos a contactos individuales.
 
 > **No es una integración oficial de WhatsApp/Meta.** Está sujeto a los Términos de Servicio de WhatsApp y puede provocar restricciones o bloqueos de la cuenta. Usa una **cuenta dedicada al negocio**, nunca la cuenta personal principal. La alternativa oficial es la [WhatsApp Business Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api).
+>
+> **Modo Meta en la PWA:** la WhatsApp Business Cloud API oficial se implementa directamente en los Route Handlers de Next.js (`/api/whatsapp/dispatch`, `/api/whatsapp/webhook`), con credenciales cifradas y webhook firmado. **No usa este microservicio.** `wa-bridge` solo se necesita cuando el proveedor activo es Baileys; ambas opciones conviven y se eligen en Configuración → WhatsApp. Guía: [`docs/WHATSAPP-META.md`](../docs/WHATSAPP-META.md).
 
 Versión de Baileys: `@whiskeysockets/baileys` **7.3.1** (usa >= 7.2.2 por los avisos de seguridad del proyecto).
 

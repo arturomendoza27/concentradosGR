@@ -462,6 +462,13 @@ export default function OrderDetailPage() {
                               recipientName={supplier?.contactName ?? supplier?.name}
                               message={`Hola ${supplier?.contactName ?? supplier?.name ?? ""}, te confirmo la recepción ${receipt.number}${receipt.invoiceNumber ? ` (factura ${receipt.invoiceNumber})` : ""} por ${formatMoney(receipt.invoiceTotalCents)}. Gracias.`}
                               relatedEntity={{ type: "receipt", id: receipt.id }}
+                              purpose="cmr_recepcion"
+                              templateParams={[
+                                supplier?.contactName ?? supplier?.name ?? "proveedor",
+                                receipt.number,
+                                receipt.invoiceNumber ?? "sin factura",
+                                formatMoney(receipt.invoiceTotalCents),
+                              ]}
                             />
                           ) : (
                             <button

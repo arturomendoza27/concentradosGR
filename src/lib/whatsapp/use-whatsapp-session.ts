@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getSessionStatus,
-  isWhatsAppEnabled,
+  isBaileysEnabled,
   logoutWhatsApp,
   openWhatsAppEventStream,
   requestWhatsAppQr,
@@ -49,7 +49,7 @@ export interface UseWhatsAppSessionResult {
  * poll act as fallbacks for hosts that cap streaming function duration.
  */
 export function useWhatsAppSession({
-  enabled = isWhatsAppEnabled(),
+  enabled = isBaileysEnabled(),
 }: UseWhatsAppSessionOptions = {}): UseWhatsAppSessionResult {
   const [session, setSession] = useState<WhatsAppSessionState | null>(null);
   const [loading, setLoading] = useState(enabled);

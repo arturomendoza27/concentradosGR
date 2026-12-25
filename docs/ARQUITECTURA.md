@@ -11,7 +11,7 @@ Decisiones centrales:
 - **POS con planner de inventario**: reserva bultos completos y abre los más antiguos no reservados solo con confirmación explícita y auditada.
 - **CMR** con faltantes, sobrantes, productos no pedidos, bultos dañados convertidos a granel y costos recalculados con peso real.
 - **OCR con revisión humana obligatoria**, factura original adjunta y creación diferida de inventario y cuenta por pagar.
-- **WhatsApp** mediante Web Share API + `wa.me` + QR; sin depender de la API de pago para el MVP. Se añadió un módulo opcional de dispositivo vinculado con Baileys (ver [`WHATSAPP.md`](WHATSAPP.md)).
+- **WhatsApp** con Web Share API + `wa.me` como respaldo manual y un módulo opcional con dos proveedores: Baileys por QR y WhatsApp Business Cloud API oficial de Meta (ver [`WHATSAPP.md`](WHATSAPP.md) y [`WHATSAPP-META.md`](WHATSAPP-META.md)). El modo activo se elige en Configuración → WhatsApp.
 - **Supabase** para Auth, Postgres/RLS, Storage y el esquema de sincronización; el OCR remoto corre en una función de Vercel.
 - **Despliegue inicial** en Vercel + Supabase, con límites de tamaño/duración explícitos y una ruta de endurecimiento para producción.
 
@@ -73,7 +73,7 @@ Un OCR de facturas nunca es exacto. El flujo hace una propuesta, la muestra en u
 
 La API oficial de WhatsApp Cloud permite plantillas y adjuntos, pero exige número verificado, plantillas aprobadas, ventana de atención, consentimiento y costos por conversación. Para el MVP se usa la **Web Share API** (que sí adjunta la imagen como archivo en Android/Chrome y algunos navegadores) y, como fallback, se **descarga la imagen y se abre `wa.me`** con el texto. El usuario adjunta la imagen ya descargada. Esto funciona hoy, sin aprobación de Meta, y es lo que usa la tienda desde el día 1.
 
-> **Extensión posterior (módulo opcional):** se añadió un WhatsApp vinculado por QR con **Baileys** en un microservicio aparte (`wa-bridge`), fuera de Vercel, con cola offline, opt-in y logs. La vía `wa.me` sigue como respaldo manual y la migración a la Cloud API oficial queda como roadmap. Arquitectura, seguridad, despliegue y riesgos: [`WHATSAPP.md`](WHATSAPP.md).
+> **Módulo opcional implementado:** incluye el WhatsApp vinculado por QR con **Baileys** en un microservicio aparte (`wa-bridge`) y la **WhatsApp Business Cloud API oficial de Meta** desde Route Handlers de Next.js, con dispatcher por modo, configuración cifrada, webhook firmado, plantillas, ventana de 24 h, cola offline, opt-in y logs. La vía `wa.me` sigue como respaldo manual. Arquitectura, seguridad, despliegue y riesgos: [`WHATSAPP.md`](WHATSAPP.md) y [`WHATSAPP-META.md`](WHATSAPP-META.md).
 
 ### 2.7 Nombre
 
@@ -422,7 +422,7 @@ Prioridad: lo que se usa el día 1.
 - Pronóstico de demanda y sugerencias de compra por rotación/margen.
 - Portal de proveedores y conciliación de facturas/OC.
 - Integración contable (exportación a sistemas contables), tesorería y flujo de caja proyectado.
-- WhatsApp Cloud API con plantillas aprobadas, opt-in y recordatorios automáticos.
+- WhatsApp: bandeja de conversaciones/automatizaciones sobre la Cloud API ya integrada, y conciliación de costos. El envío con plantillas aprobadas, opt-in, webhook, ventana de 24 h y recordatorios desde la cola ya está implementado; falta la puesta en marcha con credenciales reales de Meta.
 - Analítica avanzada: cohortes de clientes, rentabilidad por presentación/categoría, alertas de margen.
 - OCR asíncrono con cola, corrección asistida y almacenamiento de originales con retención configurable.
 
@@ -439,7 +439,7 @@ Prioridad: lo que se usa el día 1.
 7. **Crédito a clientes.** ¿Crédito simple de contado diferido o con abonos? ¿Se necesitan cupos, avales, vencimientos y recordatorios automáticos?
 8. **Facturas de proveedor.** ¿El total de la factura siempre coincide con lo recibido? Si faltan bultos pero la factura llega por el pedido completo, ¿cómo se contabiliza la diferencia? Hoy se guarda la diferencia para revisión.
 9. **Numeración.** ¿Se exige numeración fiscal por resolución, series y rangos? Sin eso, la numeración local puede colisionar entre dispositivos.
-10. **WhatsApp.** ¿Se queda con `wa.me` + Web Share (sin costo, adjunto manual) o se quiere Cloud API con plantillas, número verificado y presupuesto mensual? La API exige opt-in y aprobación de plantillas.
+10. **WhatsApp.** ¿Cuál será el proveedor activo por defecto, Baileys o Meta Cloud API? El módulo ya permite ambos; Meta exige WABA, número verificado, plantillas aprobadas, presupuesto mensual, webhook público y opt-in. Definir quién administra la app de Meta, el System User y la rotación/`ENCRYPTION_KEY` antes de producción.
 11. **OCR y privacidad.** ¿Se autoriza enviar facturas a OpenAI, o se requiere un proveedor local/regional? ¿Cuánto tiempo se deben conservar los originales?
 12. **Alcance de datos sensibles.** ¿Bodega y cajeros deben ver costos y utilidad? Hoy la interfaz los oculta, pero RLS permite lectura al personal autenticado para el snapshot offline; si se exige secreto, hay que pasar a vistas/RPC con columnas filtradas.
 13. **Escala y dispositivos.** ¿Cuántos productos, ventas/día y dispositivos simultáneos? Si crece el historial, hay que migrar el pull completo a incremental.

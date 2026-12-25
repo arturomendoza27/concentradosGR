@@ -652,6 +652,12 @@ function ReportsView() {
                                 recipientName={sale.customerName}
                                 message={`Hola ${sale.customerName ?? ""}, te saluda ${business.name}. Te recordamos el saldo pendiente de tu compra ${sale.number}: ${formatMoney(sale.balanceCents)}. ¡Gracias!`}
                                 relatedEntity={{ type: "sale", id: sale.id }}
+                                purpose="recordatorio_pago"
+                                templateParams={[
+                                  sale.customerName ?? "cliente",
+                                  sale.number,
+                                  formatMoney(sale.balanceCents),
+                                ]}
                               />
                             ) : (
                               <button
@@ -748,6 +754,12 @@ function ReportsView() {
                                     recipientName={invoice.supplierName}
                                     message={`Hola ${invoice.supplierName}, te saluda ${business.name}. Te recordamos el saldo pendiente de la factura ${invoice.number}: ${formatMoney(invoice.balanceCents)}. Gracias.`}
                                     relatedEntity={{ type: "supplier_invoice", id: invoice.id }}
+                                    purpose="recordatorio_pago"
+                                    templateParams={[
+                                      invoice.supplierName,
+                                      invoice.number,
+                                      formatMoney(invoice.balanceCents),
+                                    ]}
                                   />
                                 ) : null}
                                 <Button variant="secondary" size="sm" onClick={() => setPaymentInvoice(invoice)}>

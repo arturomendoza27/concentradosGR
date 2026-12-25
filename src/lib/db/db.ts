@@ -85,6 +85,31 @@ export class AppDatabase extends Dexie {
       whatsappQueue: "id, status, kind, createdAt, nextAttemptAt",
       whatsappLogs: "id, jobId, status, recipientPhone, createdAt, userId",
     });
+
+    // Meta Cloud API adds the provider/purpose/template metadata. Existing
+    // Baileys rows are explicitly marked so UI filters and audits stay clear.
+    this.version(3)
+      .stores({
+        whatsappQueue: "id, status, kind, purpose, createdAt, nextAttemptAt",
+        whatsappLogs:
+          "id, jobId, status, provider, purpose, recipientPhone, createdAt, userId",
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table("whatsappQueue")
+          .toCollection()
+          .modify((job: Partial<WhatsAppQueueItem>) => {
+            if (!job.purpose) job.purpose = "otro";
+          });
+        await tx
+          .table("whatsappLogs")
+          .toCollection()
+          .modify((log: Partial<WhatsAppLog>) => {
+            if (!log.provider) log.provider = "baileys";
+            if (!log.purpose) log.purpose = "otro";
+            if (!log.deliveryStatus) log.deliveryStatus = "unknown";
+          });
+      });
   }
 }
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   AlertTriangle,
   CheckCircle2,
+  Cloud,
   History,
   Loader2,
   MessageCircle,
@@ -18,7 +19,17 @@ import {
 import { db } from "@/lib/db/db";
 import { useAuthStore } from "@/lib/auth/auth-store";
 import { can } from "@/lib/domain/permissions";
-import { isWhatsAppEnabled } from "@/lib/whatsapp/api";
+import {
+  isBaileysEnabled,
+  isMetaEnabled,
+  isWhatsAppEnabled,
+  saveWhatsAppConfig,
+} from "@/lib/whatsapp/api";
+import { useWhatsAppConfig } from "@/lib/whatsapp/use-whatsapp-config";
+import { MetaSettingsPanel } from "@/components/whatsapp/meta-settings-panel";
+import { WHATSAPP_PROVIDER_LABELS } from "@/lib/whatsapp/labels";
+import type { WhatsAppProvider } from "@/lib/whatsapp/types";
+import { cn } from "@/lib/utils";
 import {
   drainWhatsAppQueue,
   refreshWhatsAppDeliveryStatuses,
@@ -29,6 +40,7 @@ import {
   WHATSAPP_KIND_LABELS,
   WHATSAPP_LOG_LABELS,
   WHATSAPP_LOG_TONES,
+  WHATSAPP_PURPOSE_LABELS,
   WHATSAPP_QUEUE_LABELS,
   WHATSAPP_QUEUE_TONES,
   WHATSAPP_RECIPIENT_LABELS,
@@ -72,28 +84,46 @@ function SetupInstructions() {
     <Card>
       <CardHeader
         title="Integración deshabilitada en este build"
-        description="La PWA se compila con la bandera de WhatsApp en false. El código del puente y de la cola ya está incluido; solo falta configurarlo."
+        description="La PWA se compila sin proveedores de WhatsApp activos. El código de Baileys, Meta Cloud API y la cola ya está incluido; solo falta configurar las banderas y credenciales."
       />
       <div className="space-y-4 p-5 pt-3 text-sm leading-relaxed text-ink/60 sm:p-6 sm:pt-3">
         <ol className="list-decimal space-y-2 pl-5">
-          <li>Despliega el microservicio <code className="rounded bg-stone-100 px-1">wa-bridge</code> con su volumen persistente para <code className="rounded bg-stone-100 px-1">auth_info</code>.</li>
-          <li>Aplica la migración <code className="rounded bg-stone-100 px-1">supabase/migrations/0002_whatsapp.sql</code>.</li>
           <li>
-            En Vercel define <code className="rounded bg-stone-100 px-1">WA_BRIDGE_URL</code>,{" "}
-            <code className="rounded bg-stone-100 px-1">WA_BRIDGE_TOKEN</code> y{" "}
-            <code className="rounded bg-stone-100 px-1">NEXT_PUBLIC_WHATSAPP_ENABLED=true</code>. Vuelve a desplegar.
+            Aplica las migraciones <code className="rounded bg-stone-100 px-1">0002_whatsapp.sql</code> y{" "}
+            <code className="rounded bg-stone-100 px-1">0003_whatsapp_meta.sql</code>.
           </li>
-          <li>Abre esta pantalla, pulsa <strong>Vincular dispositivo</strong> y escanea el QR con el teléfono del negocio.</li>
+          <li>
+            <strong>Baileys:</strong> despliega <code className="rounded bg-stone-100 px-1">wa-bridge</code> con su volumen
+            persistente y define <code className="rounded bg-stone-100 px-1">WA_BRIDGE_URL</code>,{" "}
+            <code className="rounded bg-stone-100 px-1">WA_BRIDGE_TOKEN</code> y{" "}
+            <code className="rounded bg-stone-100 px-1">NEXT_PUBLIC_WHATSAPP_ENABLED=true</code>.
+          </li>
+          <li>
+            <strong>Meta:</strong> crea la app y la WABA en Meta for Developers, define{" "}
+            <code className="rounded bg-stone-100 px-1">NEXT_PUBLIC_META_WHATSAPP_ENABLED=true</code>,{" "}
+            <code className="rounded bg-stone-100 px-1">SUPABASE_SERVICE_ROLE_KEY</code> y{" "}
+            <code className="rounded bg-stone-100 px-1">ENCRYPTION_KEY</code>, y vuelve a desplegar.
+          </li>
+          <li>
+            En esta pantalla configura el proveedor y activa el modo. Baileys usa QR; Meta usa webhook, plantillas aprobadas y la
+            ventana de 24 h.
+          </li>
         </ol>
         <pre className="overflow-x-auto rounded-2xl bg-ink p-4 text-xs leading-relaxed text-white/85">{`# Next.js / Vercel (servidor)
 WA_BRIDGE_URL=https://wa-bridge.tu-dominio.com
 WA_BRIDGE_TOKEN=<mismo token que usa el bridge>
 NEXT_PUBLIC_WHATSAPP_ENABLED=true
 
+# Meta Cloud API (oficial)
+NEXT_PUBLIC_META_WHATSAPP_ENABLED=true
+SUPABASE_SERVICE_ROLE_KEY=<service role del proyecto>
+ENCRYPTION_KEY=<clave de 32 bytes en base64>
+META_GRAPH_VERSION=v27.0
+
 # Solo para pruebas locales sin Supabase
 WA_DEV_ALLOW_UNAUTHENTICATED=true`}</pre>
         <p className="text-xs leading-relaxed text-ink/40">
-          El token del puente es un secreto de servidor: no debe llevar el prefijo <code className="rounded bg-stone-100 px-1">NEXT_PUBLIC_</code>. La PWA nunca lo recibe; el proxy de Next.js lo inyecta después de verificar la sesión de Supabase.
+          El token del puente es un secreto de servidor: no debe llevar el prefijo <code className="rounded bg-stone-100 px-1">NEXT_PUBLIC_</code>. La PWA nunca lo recibe; el proxy de Next.js lo inyecta después de verificar la sesión de Supabase. Los secretos de Meta tampoco se exponen: se cifran en Supabase y solo se descifran en el servidor.
         </p>
       </div>
     </Card>
@@ -102,6 +132,14 @@ WA_DEV_ALLOW_UNAUTHENTICATED=true`}</pre>
 
 function WhatsAppWorkspace() {
   const enabled = isWhatsAppEnabled();
+  const baileysEnabled = isBaileysEnabled();
+  const metaEnabled = isMetaEnabled();
+  const { config, loading: configLoading, error: configError, refresh: refreshConfig, setConfig } =
+    useWhatsAppConfig(enabled);
+  const [view, setView] = useState<WhatsAppProvider>(baileysEnabled ? "baileys" : "meta");
+  const [viewTouched, setViewTouched] = useState(false);
+  const [modeToActivate, setModeToActivate] = useState<WhatsAppProvider | null>(null);
+  const [switchingMode, setSwitchingMode] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -110,7 +148,20 @@ function WhatsAppWorkspace() {
   const [removing, setRemoving] = useState(false);
 
   const { session, loading, error, pairing, streamConnected, refresh, requestQr, cancelPairing, logout } =
-    useWhatsAppSession({ enabled });
+    useWhatsAppSession({ enabled: enabled && baileysEnabled });
+
+  useEffect(() => {
+    if (!config || viewTouched) return;
+    const preferred: WhatsAppProvider =
+      config.mode === "meta"
+        ? metaEnabled
+          ? "meta"
+          : "baileys"
+        : baileysEnabled
+          ? "baileys"
+          : "meta";
+    setView(preferred);
+  }, [config, viewTouched, metaEnabled, baileysEnabled]);
 
   const queue = useLiveQuery(
     () => db.whatsappQueue.orderBy("createdAt").reverse().limit(30).toArray(),
@@ -150,9 +201,36 @@ function WhatsAppWorkspace() {
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      await refresh();
+      await Promise.all([
+        refreshConfig(),
+        ...(baileysEnabled ? [refresh()] : []),
+      ]);
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const requestModeActivation = (mode: WhatsAppProvider) => {
+    if (config?.mode === mode) return;
+    setModeToActivate(mode);
+  };
+
+  const handleModeConfirm = async () => {
+    if (!modeToActivate || switchingMode) return;
+    const mode = modeToActivate;
+    setSwitchingMode(true);
+    try {
+      const next = await saveWhatsAppConfig({ mode });
+      setConfig(next);
+      setView(mode);
+      setViewTouched(true);
+      setModeToActivate(null);
+      toast.success(`Proveedor activo: ${WHATSAPP_PROVIDER_LABELS[mode]}.`);
+    } catch (caught) {
+      toast.error(errorText(caught));
+      setModeToActivate(null);
+    } finally {
+      setSwitchingMode(false);
     }
   };
 
@@ -193,7 +271,7 @@ function WhatsAppWorkspace() {
     setRetryingId(job.id);
     try {
       await retryWhatsAppQueueItem(job.id);
-      toast.info("Envío reprogramado. Se intentará de nuevo con el WhatsApp conectado.");
+      toast.info("Envío reprogramado. Se intentará de nuevo por el proveedor activo.");
     } catch (caught) {
       toast.error(errorText(caught));
     } finally {
@@ -221,8 +299,8 @@ function WhatsAppWorkspace() {
         <BackLink href="/ajustes">Ajustes</BackLink>
         <PageHeader
           eyebrow="Configuración"
-          title="WhatsApp vinculado"
-          description="Vincula el WhatsApp del negocio como dispositivo para enviar tickets, pedidos, CMR y recordatorios sin usar la API oficial."
+          title="WhatsApp"
+          description="Elige entre la conexión por QR de Baileys o la WhatsApp Business Cloud API oficial de Meta para tickets, pedidos, CMR y recordatorios."
         />
         <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
           <SetupInstructions />
@@ -243,6 +321,11 @@ function WhatsAppWorkspace() {
                 El envío se limita a 20 mensajes por minuto por usuario. La cola local respeta los reintentos y evita
                 ráfagas accidental.
               </p>
+              <p className="flex items-start gap-2">
+                <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" aria-hidden />
+                Meta Cloud API es la conexión oficial. Requiere WABA, número registrado, webhook y plantillas aprobadas
+                para mensajes proactivos. Meta cobra según la categoría y el país; la facturación no se gestiona aquí.
+              </p>
             </div>
           </Card>
         </div>
@@ -259,8 +342,8 @@ function WhatsAppWorkspace() {
       <BackLink href="/ajustes">Ajustes</BackLink>
       <PageHeader
         eyebrow="Configuración"
-        title="WhatsApp vinculado"
-        description="Vincula el WhatsApp del negocio como dispositivo y gestiona la cola de tickets, pedidos, CMR y recordatorios."
+        title="WhatsApp"
+        description="Elige el proveedor y gestiona la cola de tickets, pedidos, CMR y recordatorios. Solo un proveedor está activo a la vez."
         actions={
           <Button
             variant="secondary"
@@ -273,11 +356,95 @@ function WhatsAppWorkspace() {
         }
       />
 
+      <div className="mb-6 grid gap-3 sm:grid-cols-2">
+        {(["baileys", "meta"] as const).map((provider) => {
+          const available = provider === "baileys" ? baileysEnabled : metaEnabled;
+          const selected = view === provider;
+          const activeMode = config?.mode === provider;
+          const Icon = provider === "baileys" ? QrCode : Cloud;
+          return (
+            <button
+              key={provider}
+              type="button"
+              disabled={!available}
+              aria-pressed={selected}
+              onClick={() => {
+                setView(provider);
+                setViewTouched(true);
+              }}
+              className={cn(
+                "flex items-start gap-3 rounded-3xl border p-4 text-left transition",
+                selected
+                  ? "border-forest-700/25 bg-forest-50/60 shadow-[0_16px_35px_-28px_rgba(15,92,74,0.7)]"
+                  : "border-ink/[0.07] bg-white hover:border-forest-700/20",
+                !available && "cursor-not-allowed opacity-55",
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl",
+                  selected ? "bg-forest-700 text-white" : "bg-forest-50 text-forest-700",
+                )}
+              >
+                <Icon className="h-5 w-5" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-ink">
+                    {provider === "baileys" ? "Conexión por QR (Baileys)" : "Conexión oficial Meta (Cloud API)"}
+                  </span>
+                  {activeMode ? (
+                    <Badge tone="success" dot>
+                      Activo
+                    </Badge>
+                  ) : null}
+                  {!available ? <Badge tone="neutral">No habilitado</Badge> : null}
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-ink/45">
+                  {provider === "baileys"
+                    ? "Dispositivo vinculado. No es la API oficial de Meta y tiene riesgo de restricción."
+                    : "API oficial de Meta. Webhook, plantillas aprobadas, ventana de 24 h y costos por mensaje."}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {config && view !== config.mode ? (
+        <div className="mb-6 flex flex-col gap-3 rounded-3xl border border-amber-200 bg-amber-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-bold text-amber-950">
+              Proveedor activo: {WHATSAPP_PROVIDER_LABELS[config.mode]}
+            </p>
+            <p className="mt-0.5 text-xs leading-relaxed text-amber-900/70">
+              Estás configurando {WHATSAPP_PROVIDER_LABELS[view]}. Los mensajes nuevos y los que sigan en cola se
+              enviarán por el proveedor activo hasta que lo cambies.
+              {view === "meta" && !config.meta.configured
+                ? " Guarda y prueba las credenciales de Meta para poder activarlo."
+                : ""}
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            loading={switchingMode}
+            disabled={
+              view === "meta" ? !metaEnabled || !config.meta.configured : !baileysEnabled
+            }
+            onClick={() => requestModeActivation(view)}
+          >
+            Activar {view === "meta" ? "Meta" : "Baileys"}
+          </Button>
+        </div>
+      ) : null}
+
       <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
         <div className="space-y-6">
-          <Card>
-            <CardHeader
-              title="Sesión de WhatsApp"
+          {view === "baileys" ? (
+            baileysEnabled ? (
+              <Card>
+                <CardHeader
+                  title="Sesión de WhatsApp"
               description="El puente mantiene la sesión en un volumen persistente; la PWA solo ve el estado y el QR de vinculación."
               action={<Badge tone={WHATSAPP_SESSION_TONES[status]} dot>{WHATSAPP_SESSION_LABELS[status]}</Badge>}
             />
@@ -383,13 +550,29 @@ function WhatsAppWorkspace() {
                   </div>
                 </>
               )}
-            </div>
-          </Card>
+                </div>
+              </Card>
+            ) : (
+              <Card>
+                <CardHeader
+                  title="Baileys no está habilitado"
+                  description="Este build no incluye el proveedor por QR. Activa NEXT_PUBLIC_WHATSAPP_ENABLED=true para mostrarlo."
+                />
+              </Card>
+            )
+          ) : (
+            <MetaSettingsPanel
+              config={config}
+              loading={configLoading}
+              error={configError}
+              onConfigUpdated={setConfig}
+            />
+          )}
 
           <Card>
             <CardHeader
               title="Cola de envíos"
-              description="Los mensajes se guardan en IndexedDB y se reintentan cuando hay red y WhatsApp conectado. Las imágenes se generan en el dispositivo antes de encolarse, por lo que funcionan sin conexión."
+              description="Los mensajes se guardan en IndexedDB y se reintentan cuando hay red y el proveedor activo está disponible. Las imágenes se generan en el dispositivo antes de encolarse, por lo que funcionan sin conexión."
               action={<Badge tone={counts?.failed ? "danger" : counts?.queued ? "warning" : "success"}>{counts ? `${counts.queued} en cola` : "—"}</Badge>}
             />
             <div className="p-5 pt-3 sm:p-6 sm:pt-3">
@@ -452,7 +635,7 @@ function WhatsAppWorkspace() {
                           </span>
                         </div>
                         <p className="mt-1.5 text-xs text-ink/45">
-                          {job.to} · {WHATSAPP_KIND_LABELS[job.kind]} · {formatDateTime(job.createdAt)} · intento {job.attempts}/{job.maxAttempts}
+                          {job.to} · {WHATSAPP_KIND_LABELS[job.kind]} · {WHATSAPP_PURPOSE_LABELS[job.purpose ?? "otro"]} · {formatDateTime(job.createdAt)} · intento {job.attempts}/{job.maxAttempts}
                         </p>
                         {job.lastError ? (
                           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-red-600/75">{job.lastError}</p>
@@ -519,7 +702,7 @@ function WhatsAppWorkspace() {
           <Card>
             <CardHeader
               title="Últimos envíos"
-              description="Registro local de los envíos procesados. Se sincroniza con la tabla whatsapp_logs cuando hay sesión de Supabase."
+              description="Registro local de los envíos procesados. Baileys se sincroniza con whatsapp_logs; Meta se actualiza desde el servidor y su webhook."
               action={<History className="h-4 w-4 text-ink/30" aria-hidden />}
             />
             <div className="p-5 pt-2 sm:p-6 sm:pt-2">
@@ -543,6 +726,11 @@ function WhatsAppWorkspace() {
                           <p className="mt-0.5 text-xs text-ink/40">
                             {log.recipientPhone} · {WHATSAPP_KIND_LABELS[log.messageKind]} · {formatDateTime(log.sentAt ?? log.createdAt)}
                           </p>
+                          <p className="mt-1 text-[11px] text-ink/30">
+                            {log.provider ? WHATSAPP_PROVIDER_LABELS[log.provider] : "Proveedor pendiente"}
+                            {log.templateName ? ` · plantilla ${log.templateName}` : ""}
+                            {log.deliveryStatus ? ` · ${log.deliveryStatus}` : ""}
+                          </p>
                         </div>
                         <Badge tone={WHATSAPP_LOG_TONES[log.status]}>{WHATSAPP_LOG_LABELS[log.status]}</Badge>
                       </div>
@@ -564,7 +752,7 @@ function WhatsAppWorkspace() {
           <Card>
             <CardHeader
               title="Riesgos y buenas prácticas"
-              description="Esta integración no usa la API oficial de Meta. Léelo antes de conectar la cuenta principal."
+              description="Baileys no es oficial y Meta Cloud API sí lo es, pero tiene reglas, aprobación de plantillas y costos. Léelo antes de conectar la cuenta principal."
               action={<ShieldAlert className="h-5 w-5 text-amber-600" aria-hidden />}
             />
             <div className="space-y-3 p-5 pt-3 text-xs leading-relaxed text-ink/50 sm:p-6 sm:pt-3">
@@ -588,9 +776,15 @@ function WhatsAppWorkspace() {
                 Las credenciales de Baileys viven en el volumen persistente del bridge. Nunca se exponen al navegador. Si se
                 pierde el volumen, habrá que escanear un QR nuevo.
               </p>
+              <p className="flex items-start gap-2">
+                <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" aria-hidden />
+                Meta Cloud API usa credenciales cifradas en Supabase. Requiere webhook firmado, plantillas aprobadas para
+                mensajes proactivos, ventana de atención de 24 h y puede exigir verificación del negocio. Los costos los
+                factura Meta directamente.
+              </p>
               <div className="rounded-2xl bg-forest-50/70 px-4 py-3 text-forest-950/65">
-                Si la cuenta crece o necesitas plantillas, recibos oficiales y mayor estabilidad, migra a la WhatsApp
-                Business Cloud API. El detalle de la migración está en la documentación del proyecto.
+                Puedes cambiar entre Baileys y Meta desde el selector superior. El proveedor activo se aplica a los mensajes
+                nuevos y a los que sigan en cola. La cola se conserva al cambiar de modo.
               </div>
             </div>
           </Card>
@@ -617,6 +811,22 @@ function WhatsAppWorkspace() {
         tone="danger"
         loading={removing}
       />
+
+      <ConfirmDialog
+        open={Boolean(modeToActivate)}
+        onClose={() => {
+          if (!switchingMode) setModeToActivate(null);
+        }}
+        onConfirm={handleModeConfirm}
+        title={modeToActivate === "meta" ? "¿Activar Meta Cloud API?" : "¿Activar Baileys por QR?"}
+        description={
+          modeToActivate === "meta"
+            ? "Los mensajes nuevos y los que sigan en cola se enviarán por la API oficial de Meta. La sesión de Baileys se conserva para poder volver."
+            : "Los mensajes nuevos y los que sigan en cola se enviarán por el dispositivo vinculado de Baileys. La configuración de Meta se conserva para poder volver."
+        }
+        confirmLabel="Sí, activar"
+        loading={switchingMode}
+      />
     </div>
   );
 }
@@ -628,7 +838,7 @@ export default function WhatsAppSettingsPage() {
     return (
       <PermissionDenied
         title="Solo el dueño puede configurar WhatsApp"
-        description="La vinculación del dispositivo, la cola de envíos y las credenciales del bridge están reservadas para administradores."
+        description="La vinculación del dispositivo, la configuración de Meta, la cola de envíos y las credenciales están reservadas para administradores."
       />
     );
   }

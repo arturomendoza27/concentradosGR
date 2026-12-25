@@ -1,20 +1,29 @@
-# WhatsApp vinculado por QR (TiendaControl / ConcentradosGR)
+# WhatsApp: Baileys y Meta Cloud API (TiendaControl / ConcentradosGR)
 
-Módulo de envío por WhatsApp para la PWA: vinculación del WhatsApp del negocio como **dispositivo vinculado** con Baileys, cola offline en IndexedDB, reintentos, logs, opt-in de clientes y un microservicio Node.js separado.
+Módulo de envío por WhatsApp para la PWA con dos proveedores seleccionables:
 
-> La PWA de este repositorio conserva la marca **ConcentradosGR** de la entrega anterior. El módulo de WhatsApp es el que TiendaControl usa como “WhatsApp vinculado” y no depende del nombre comercial.
+1. **Baileys** (secciones 3 a 10): vinculación del WhatsApp del negocio como **dispositivo vinculado** por QR, cola offline, microservicio Node.js separado y todos los flujos existentes.
+2. **Meta Cloud API oficial** (sección 11): conexión directa a la Graph API desde Next.js, credenciales cifradas, webhook, plantillas aprobadas y ventana de 24 h. Guía detallada: [`WHATSAPP-META.md`](WHATSAPP-META.md).
 
-> **Riesgo:** Baileys usa el protocolo no oficial de WhatsApp Web. Puede ser bloqueado o restringido por WhatsApp. Usa una cuenta dedicada al negocio, nunca la personal principal. Alternativa oficial: WhatsApp Business Cloud API.
+> La PWA de este repositorio conserva la marca **ConcentradosGR** de la entrega anterior. El módulo de WhatsApp es el que TiendaControl usa y no depende del nombre comercial.
+
+> **Riesgo:** Baileys usa el protocolo no oficial de WhatsApp Web. Puede ser bloqueado o restringido por WhatsApp. Usa una cuenta dedicada al negocio, nunca la personal principal. La alternativa oficial es WhatsApp Business Cloud API, que tiene sus propias reglas, plantillas, costos y verificación.
 
 ## 1. Arquitectura
 
 ```mermaid
 flowchart TB
     subgraph PWA["PWA Next.js (Vercel)"]
-        UI["Configuración → WhatsApp<br/>WhatsAppLinkModal + SendWhatsAppButton"]
+        UI["Configuración → WhatsApp<br/>selector Baileys / Meta"]
+        BTN["SendWhatsAppButton<br/>route-info"]
         SVC["whatsappService<br/>cola IndexedDB + reintentos"]
         HOOK["useWhatsAppSession<br/>SSE + polling"]
-        PROXY["/api/whatsapp/*<br/>proxy autenticado"]
+        PROXY["/api/whatsapp/session/*<br/>proxy Baileys"]
+        DISPATCH["/api/whatsapp/dispatch<br/>dispatcher server-side"]
+        CONFIG["/api/whatsapp/config<br/>config / test / mode"]
+        WEBHOOK["/api/whatsapp/webhook<br/>handshake + HMAC"]
+        META["metaWhatsAppService<br/>Graph API"]
+        TPL["/api/whatsapp/meta/templates"]
         OG["/api/whatsapp/image<br/>ejemplo next/og"]
     end
 
@@ -29,21 +38,39 @@ flowchart TB
         CONTACTS["contacts"]
         LOGS["whatsapp_logs"]
         SESS["wa_sessions"]
+        CFG["whatsapp_config"]
+        TPLDB["whatsapp_templates"]
+        INB["whatsapp_inbound_messages"]
     end
 
     WA["WhatsApp Web"]
+    METAWA["WhatsApp Business (Meta)"]
 
     UI --> SVC
     UI --> HOOK
+    UI --> CONFIG
+    BTN --> DISPATCH
     HOOK --> PROXY
-    SVC --> PROXY
-    PROXY -->|"token + verificación de sesión"| API
+    SVC -->|"job"| DISPATCH
+    DISPATCH -->|"modo baileys"| PROXY
+    PROXY -->|"token + auth"| API
+    DISPATCH -->|"modo meta"| META
+    META --> METAWA
+    METAWA -->|"eventos"| WEBHOOK
+    WEBHOOK --> LOGS
+    WEBHOOK --> INB
+    WEBHOOK --> CONTACTS
+    CONFIG --> CFG
+    TPL --> TPLDB
+    TPL --> META
     OG --> AUTHDB
     API --> BAIL --> WA
     BAIL <--> AUTH
     API -->|"service role (solo metadatos)"| SESS
     SVC -.->|"upsert best-effort"| CONTACTS
-    SVC -.->|"upsert best-effort"| LOGS
+    SVC -.->|"upsert Baileys"| LOGS
+    DISPATCH -->|"log oficial"| LOGS
+    DISPATCH --> CFG
     PROXY --> AUTHDB
 ```
 
@@ -61,7 +88,8 @@ flowchart TB
 | Componentes | [`whatsapp-link-modal.tsx`](../src/components/whatsapp/whatsapp-link-modal.tsx), [`send-whatsapp-button.tsx`](../src/components/whatsapp/send-whatsapp-button.tsx), [`whatsapp-queue-runner.tsx`](../src/components/whatsapp/whatsapp-queue-runner.tsx) |
 | Página | [`configuracion/whatsapp/page.tsx`](<../src/app/(app)/configuracion/whatsapp/page.tsx>) |
 | Imágenes | [`render.ts`](../src/lib/print/render.ts) (Canvas, flujos reales), [`og-preview.tsx`](../src/lib/whatsapp/og-preview.tsx) y [`api/whatsapp/image/route.ts`](../src/app/api/whatsapp/image/route.ts) (ejemplo next/og) |
-| Datos | [`0002_whatsapp.sql`](../supabase/migrations/0002_whatsapp.sql) |
+| Datos Baileys | [`0002_whatsapp.sql`](../supabase/migrations/0002_whatsapp.sql) |
+| Meta oficial | [`0003_whatsapp_meta.sql`](../supabase/migrations/0003_whatsapp_meta.sql), [`metaWhatsAppService.ts`](../src/lib/whatsapp/metaWhatsAppService.ts), [`whatsappDispatcher.ts`](../src/lib/whatsapp/whatsappDispatcher.ts), [`meta-settings-panel.tsx`](../src/components/whatsapp/meta-settings-panel.tsx), [`meta-template-manager.tsx`](../src/components/whatsapp/meta-template-manager.tsx), [`WHATSAPP-META.md`](WHATSAPP-META.md) |
 | Integraciones | Ticket en [`ticket-modal.tsx`](../src/components/pos/ticket-modal.tsx), pedido en [`order-image-modal.tsx`](../src/components/purchases/order-image-modal.tsx), CMR en [`pedidos/[id]/page.tsx`](<../src/app/(app)/pedidos/[id]/page.tsx>), recordatorios en [`reportes/page.tsx`](<../src/app/(app)/reportes/page.tsx>) |
 
 ## 3. Vinculación por QR
@@ -301,36 +329,38 @@ WhatsApp → Ajustes → Dispositivos vinculados → selecciona el dispositivo �
 - No compartas el token ni el volumen `auth_info/`. Si expones el bridge directamente, protege el token y configura CORS/orígenes; lo ideal es mantenerlo detrás del proxy.
 - El bridge no almacena la cola de la PWA. Si el proceso se reinicia, la vinculación sigue (volumen), pero los jobs pendientes viven en IndexedDB del dispositivo y se envían cuando la PWA se abre.
 - La verificación de opt-in de clientes es una regla de negocio de la PWA; si se conectan otros clientes/API a estos endpoints, hay que replicar la validación server-side.
-- No se implementó recepción de mensajes en esta entrega.
+- En Baileys no se implementó recepción de mensajes. En Meta, el webhook guarda los entrantes y actualiza la ventana de 24 h, pero no existe una bandeja de conversaciones.
 
-## 11. Roadmap de migración a WhatsApp Business Cloud API
+## 11. Proveedor oficial Meta Cloud API (implementado)
 
-La migración no requiere reescribir la PWA: la cola y los botones ya están desacoplados a través de `whatsappService` y del proxy. El trabajo principal está en el backend y en la aprobación con Meta.
+La PWA ya incluye el proveedor oficial como modo alternativo. No se eliminó Baileys: el dueño elige uno de los dos en **Configuración → WhatsApp** y la cola sigue siendo la misma.
 
-| Fase | Acción |
-| --- | --- |
-| 0 | Cuenta de Meta Business, número dedicado, verificación del negocio. WABA y número de teléfono aprobados. |
-| 1 | Crear plantillas de: ticket, confirmación de pedido, resumen de CMR y recordatorio de pago. Obtener aprobación. |
-| 2 | Guardar opt-in explícito por cliente con fecha, origen y texto; no basta el checkbox local. Idealmente `contacts` + tabla de consentimiento. |
-| 3 | Backend de envío con la Cloud API (`POST /<phone_number_id>/messages`, token de sistema, versionado). Sustituir el microservicio Baileys o mantenerlo como fallback interno. |
-| 4 | Mapear estados `accepted → sent → delivered → read → failed` vía webhooks de Meta. Conciliar con `whatsapp_logs`. |
-| 5 | Migrar medios: subir el PNG a un medio de Meta o usar `link` con URL firmada y pública; para PDF, cabecera de documento. |
-| 6 | Automatizar recordatorios y CMR con plantillas aprobadas; respetar la ventana de 24 h y el opt-in. |
-| 7 | Inbound: webhook de mensajes; bandeja de conversaciones; asociación por E.164; fase 2 del requisito. |
-| 8 | Eliminar Baileys, el volumen y el bridge; conservar el proxy o reemplazar por un API propio. |
+Implementado en esta entrega:
 
-Diferencias clave:
+- `whatsapp_config.mode` con `baileys`/`meta` y selector en la UI.
+- Configuración cifrada de `access_token`, `app_secret` y `verify_token`; `GET /api/whatsapp/config` no devuelve secretos.
+- Envío directo a Graph API (texto, imagen y PDF; medios por `media_id`, sin URLs públicas).
+- Webhook `/api/whatsapp/webhook` con handshake, firma HMAC, estados y mensajes entrantes para la ventana de 24 h.
+- Dispatcher server-side que decide proveedor según el modo y no hace fallback silencioso.
+- Plantillas: sincronización, creación, asociación por caso de uso y edición/reenvío de rechazadas.
+- Logs con `provider`, `meta_message_id`, plantilla y `delivery_status`; auditoría de configuración/modos/envíos.
+- Contador mensual de envíos en el dashboard (local del dispositivo).
+- Guía detallada, pasos de Meta, variables, plantillas sugeridas, costos y staging: [`WHATSAPP-META.md`](WHATSAPP-META.md).
 
-- La Cloud API no vincula la app personal por QR: usa un número de negocio y un token de Meta.
-- Los mensajes proactivos requieren plantillas aprobadas y, fuera de la ventana de atención, costo por conversación.
-- Las tasas y la política de mensajería son responsabilidad de Meta; se recomienda consultar al proveedor de facturación.
-- La ventaja es estabilidad, cumplimiento y webhooks oficiales; el costo es aprobación y tarifa.
+Pendiente para producción (no es código faltante, es puesta en marcha):
+
+- Crear app/WABA/número y verificación de negocio en Meta.
+- Configurar webhook público de staging y aprobar las cuatro plantillas.
+- Probar con Meta real: token, entrega/lectura, ventana 24 h, plantilla, inbound y errores.
+- Opcional: bandeja de conversaciones y respuestas; facturación/conciliación de costos; almacén distribuido para rate limit; idempotencia de envíos si el volumen lo exige.
+
+La API oficial no usa QR, no depende del bridge y cobra según categoría/país. Los mensajes proactivos fuera de la ventana requieren plantilla aprobada. La guía de Meta incluye el [diagrama de ambos modos](WHATSAPP-META.md#2-arquitectura), la [tabla de plantillas](WHATSAPP-META.md#8-plantillas-sugeridas) y la [verificación en staging](WHATSAPP-META.md#verificacion-en-staging).
 
 ## 12. Verificación realizada
 
 - `wa-bridge`: 8/8 tests (phone, rate-limit, media), typecheck y build.
 - Arranque real del bridge: `/health`, `/session/status` con token, rechazo sin token, generación real de QR de Baileys (payload de 277 caracteres), endpoint de cancelación de vinculación, `logout` con QR activo (estado `disconnected`), rate limit 20→429 y validación de envío.
-- PWA: 14/14 tests (se incluyen 4 de normalización E.164), typecheck y build de producción (incluye `/api/whatsapp/[...path]`, `/api/whatsapp/image` y `/configuracion/whatsapp`).
+- PWA: 39/39 tests (E.164, cifrado AES-256-GCM, firma HMAC, Graph API mockeada, mapeo de plantillas y plan de cabeceras/variables del dispatcher), typecheck y build de producción (incluye `/api/whatsapp/[...path]`, `/api/whatsapp/image`, configuración/plantillas/webhook/dispatch de Meta y `/configuracion/whatsapp`).
 - Chrome real con bridge local y `WA_DEV_ALLOW_UNAUTHENTICATED`:
   - página de configuración con estado “No vinculado” y “Tiempo real activo”;
   - modal de vinculación con QR 280×280;
@@ -338,10 +368,11 @@ Diferencias clave:
   - botón reutilizable desde Cuentas por cobrar (recordatorio a cliente) con opt-in, cola local y pantalla de cola;
   - cero errores de página.
 - No se escaneó un QR con una cuenta real ni se envió un mensaje real a un tercero. Por eso no se verificó en vivo la entrega, el estado `delivered` desde Baileys ni la desvinculación desde el teléfono. Eso requiere una cuenta de prueba y un staging.
+- El proveedor Meta se verificó con pruebas unitarias/mocks (Graph API, cifrado, HMAC, plantillas), no contra una WABA real. No se creó app/número, no se registró webhook en Meta, no se aprobaron plantillas ni se envió un mensaje real. Ese es el [checklist de staging](WHATSAPP-META.md#verificacion-en-staging).
 - La imagen Docker no se construyó en este entorno (Docker no disponible). El `npm run build` del bridge, el Dockerfile y el compose se revisaron; construye la imagen en el host de destino antes de desplegar.
-- La migración `0002_whatsapp.sql`, el proxy con Supabase real y las políticas RLS de las tablas nuevas no se ejecutaron en este entorno.
+- Las migraciones `0002_whatsapp.sql` y `0003_whatsapp_meta.sql`, el proxy con Supabase real y las políticas RLS de las tablas nuevas no se ejecutaron en este entorno.
 
-Capturas: [26-whatsapp-qr.png](../verification/26-whatsapp-qr.png), [28-whatsapp-send-modal.png](../verification/28-whatsapp-send-modal.png), [29-whatsapp-queue.png](../verification/29-whatsapp-queue.png), [30-og-ticket.png](../verification/30-og-ticket.png).
+Capturas: [26-whatsapp-qr.png](../verification/26-whatsapp-qr.png), [28-whatsapp-send-modal.png](../verification/28-whatsapp-send-modal.png), [29-whatsapp-queue.png](../verification/29-whatsapp-queue.png), [30-og-ticket.png](../verification/30-og-ticket.png). Para Meta se validó la UI en Chrome con la API de configuración/plantillas simulada (modo Meta activo, credenciales de ejemplo y plantillas aprobada/rechazada): [32-whatsapp-meta.png](../verification/32-whatsapp-meta.png), [33-whatsapp-meta-templates.png](../verification/33-whatsapp-meta-templates.png) y el contador del dashboard en [34-whatsapp-usage.png](../verification/34-whatsapp-usage.png). Esa prueba valida render/interacción, no la conexión real con Meta.
 
 ## 13. Solución de problemas
 
@@ -356,4 +387,9 @@ Capturas: [26-whatsapp-qr.png](../verification/26-whatsapp-qr.png), [28-whatsapp
 | 429 / mensajes lentos | Rate limit local/WhatsApp | Espera; el backoff reprograma. No aumentes el límite sin analizar el riesgo de bloqueo |
 | `WA_BRIDGE_TOKEN` inválido | Token distinto entre Vercel y el bridge | Iguala ambos valores y reinicia el bridge |
 | Medios fallan | > 2,5 MB en la cola de la PWA / > 8 MB en el bridge / URL no HTTPS o privada | Reduce el archivo o usa una URL pública HTTPS |
+| Meta: falta service role o encryption key | Variables de servidor ausentes | Configura `SUPABASE_SERVICE_ROLE_KEY` y `ENCRYPTION_KEY`; nunca con prefijo `NEXT_PUBLIC_` |
+| Meta: token rechazado (190/401) | Token revocado, temporal o sin permisos | Genera un token de System User con permisos de WhatsApp y vuelve a guardar/probar |
+| Meta: “No hay plantilla aprobada” | Plantilla no creada, pendiente o rechazada; ventana de 24 h cerrada | Sincroniza, espera aprobación o edita/reenvía; solo entonces se desbloquea el envío proactivo |
+| Meta: webhook 401/403 | App Secret o verify token no coinciden | Iguala los valores, guarda y vuelve a verificar el webhook en Meta |
+| Meta: no llegan estados | Webhook no suscrito a `messages` o URL incorrecta | Revisa Callback URL, verify token y suscripción en Meta; mira logs de Vercel |
 | `next/og` falla | Fuente/entorno no disponible | El flujo real no depende de la ruta OG; revisa logs de Vercel |

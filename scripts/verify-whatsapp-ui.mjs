@@ -24,9 +24,9 @@ try {
   await page.getByText(/Hola, /).waitFor();
 
   await page.goto(`${BASE}/configuracion/whatsapp`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("heading", { name: "WhatsApp vinculado" }).waitFor();
+  await page.getByRole("heading", { name: "WhatsApp", exact: true }).waitFor();
   await page.getByText("Integración deshabilitada en este build").waitFor({ state: "detached" }).catch(() => undefined);
-  await page.getByText("Sesión de WhatsApp").waitFor();
+  await page.getByRole("heading", { name: "Sesión de WhatsApp", exact: true }).waitFor();
   const linkButton = page.getByRole("button", { name: /Vincular dispositivo/ });
   await linkButton.waitFor({ timeout: 20_000 });
   const realtime = await page

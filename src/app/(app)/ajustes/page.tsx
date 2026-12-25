@@ -23,6 +23,7 @@ import { errorMessage } from "@/lib/domain/errors";
 import { isDemoSeedEnabled, resetDemoData } from "@/lib/db/seed";
 import { getLastSyncAt, getPendingOutboxCount, syncNow } from "@/lib/sync/engine";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { isWhatsAppEnabled } from "@/lib/whatsapp/api";
 import { formatBytes } from "@/lib/files";
 import { formatDateTime } from "@/lib/format";
 import type { BusinessSettings } from "@/lib/domain/types";
@@ -358,8 +359,8 @@ function SettingsWorkspace() {
           <Card>
             <CardHeader
               title="WhatsApp"
-              description="Compartir por wa.me, dispositivo vinculado con Baileys y cola offline."
-              action={<Badge tone={process.env.NEXT_PUBLIC_WHATSAPP_ENABLED === "true" ? "success" : "neutral"}>{process.env.NEXT_PUBLIC_WHATSAPP_ENABLED === "true" ? "Vinculable" : "Opcional"}</Badge>}
+              description="Compartir por wa.me, Baileys por QR o la API oficial de Meta, con cola offline."
+              action={<Badge tone={isWhatsAppEnabled() ? "success" : "neutral"}>{isWhatsAppEnabled() ? "Disponible" : "Opcional"}</Badge>}
             />
             <div className="space-y-2.5 p-5 pt-3 text-xs leading-relaxed text-ink/50 sm:p-6 sm:pt-3">
               <p className="flex items-start gap-2">
@@ -368,14 +369,14 @@ function SettingsWorkspace() {
               </p>
               <p className="flex items-start gap-2">
                 <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" aria-hidden />
-                Si la integración está habilitada, puedes vincular el WhatsApp del negocio por QR y enviar desde la cola offline, incluso si el teléfono no tiene conexión en ese momento.
+                Puedes usar el dispositivo vinculado por QR (Baileys) o conectar la WhatsApp Business Cloud API oficial de Meta. La cola offline se conserva y respeta el proveedor activo.
               </p>
               <Link
                 href="/configuracion/whatsapp"
                 className="mt-1 inline-flex h-11 items-center gap-2 rounded-2xl border border-forest-700/15 bg-forest-50 px-4 text-sm font-semibold text-forest-800 transition hover:bg-forest-100"
               >
                 <MessageCircle className="h-4 w-4" aria-hidden />
-                Configurar WhatsApp vinculado
+                Configurar WhatsApp
               </Link>
             </div>
           </Card>

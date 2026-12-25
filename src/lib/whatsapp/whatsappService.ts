@@ -5,20 +5,21 @@ import { useAuthStore } from "@/lib/auth/auth-store";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { newId } from "@/lib/domain/ids";
 import {
-  getSessionStatus,
+  dispatchWhatsAppMessage,
   getWhatsAppMessageStatus,
+  getWhatsAppRemoteLogStatus,
   isWhatsAppEnabled,
-  sendWhatsAppDocument,
-  sendWhatsAppImage,
-  sendWhatsAppText,
   WhatsAppApiError,
 } from "./api";
 import { contactIdFor, normalizePhoneE164 } from "./phone";
 import type {
   Contact,
+  WhatsAppDispatchResult,
+  WhatsAppDeliveryStatus,
   WhatsAppLog,
   WhatsAppLogStatus,
   WhatsAppMessageKind,
+  WhatsAppPurpose,
   WhatsAppQueueItem,
   WhatsAppQueuePayload,
   WhatsAppRecipientType,
@@ -36,6 +37,10 @@ export interface WhatsAppRecipientInput {
   /** Required for customers; suppliers are considered registered contacts. */
   optIn?: boolean;
   relatedEntity?: { type: string; id: string } | null;
+  /** Business flow that chooses the approved Meta template. */
+  purpose?: WhatsAppPurpose;
+  /** Ordered body variables for the approved template ({{1}}, {{2}}, ...). */
+  templateParams?: string[];
 }
 
 export interface WhatsAppTextInput extends WhatsAppRecipientInput {
@@ -70,6 +75,8 @@ interface EnqueueInternal {
   optIn: boolean;
   payload: WhatsAppQueuePayload;
   relatedEntity?: { type: string; id: string } | null;
+  purpose?: WhatsAppPurpose;
+  templateParams?: string[];
 }
 
 function nowIso(): string {
@@ -120,6 +127,19 @@ function asErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Error desconocido al enviar WhatsApp.";
 }
 
+function normalizeTemplateParams(value: string[] | undefined): string[] | undefined {
+  if (!value) return undefined;
+  return value.slice(0, 10).map((item) => String(item ?? "").trim().slice(0, 1_024));
+}
+
+function providerMetadataFromError(error: WhatsAppApiError | null): Partial<WhatsAppLog> {
+  if (!error?.provider) return {};
+  return {
+    provider: error.provider,
+    serverManaged: error.provider === "meta",
+  };
+}
+
 async function syncContactToSupabase(contact: Contact): Promise<void> {
   if (!isSupabaseConfigured()) return;
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
@@ -146,6 +166,9 @@ async function syncContactToSupabase(contact: Contact): Promise<void> {
 }
 
 async function syncLogToSupabase(log: WhatsAppLog): Promise<void> {
+  // Meta rows are written and updated by the server dispatcher/webhook. A
+  // stale browser copy must never overwrite a delivered/read status.
+  if (log.provider !== "baileys" || log.serverManaged) return;
   if (!isSupabaseConfigured()) return;
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
   try {
@@ -164,9 +187,15 @@ async function syncLogToSupabase(log: WhatsAppLog): Promise<void> {
         message_kind: log.messageKind,
         related_entity_type: log.relatedEntityType ?? null,
         related_entity_id: log.relatedEntityId ?? null,
+        provider: "baileys",
+        purpose: log.purpose ?? "otro",
         status: log.status,
+        delivery_status: log.deliveryStatus ?? null,
         attempts: log.attempts,
         wa_message_id: log.waMessageId ?? null,
+        meta_message_id: log.metaMessageId ?? null,
+        template_name: log.templateName ?? null,
+        template_category: log.templateCategory ?? null,
         error_message: log.errorMessage ?? null,
         created_at: log.createdAt,
         updated_at: log.updatedAt,
@@ -198,6 +227,8 @@ async function enqueueMessage(input: EnqueueInternal): Promise<WhatsAppQueueItem
   const timestamp = nowIso();
   const jobId = newId();
   const logId = newId();
+  const purpose = input.purpose ?? "otro";
+  const templateParams = normalizeTemplateParams(input.templateParams);
 
   let job!: WhatsAppQueueItem;
   let contact!: Contact;
@@ -226,6 +257,8 @@ async function enqueueMessage(input: EnqueueInternal): Promise<WhatsAppQueueItem
       payload: input.payload,
       relatedEntityType: input.relatedEntity?.type ?? null,
       relatedEntityId: input.relatedEntity?.id ?? null,
+      purpose,
+      templateParams,
       status: "queued",
       attempts: 0,
       maxAttempts: MAX_ATTEMPTS,
@@ -248,7 +281,9 @@ async function enqueueMessage(input: EnqueueInternal): Promise<WhatsAppQueueItem
       messageKind: input.kind,
       relatedEntityType: input.relatedEntity?.type ?? null,
       relatedEntityId: input.relatedEntity?.id ?? null,
+      purpose,
       status: "queued",
+      deliveryStatus: "queued",
       attempts: 0,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -257,7 +292,8 @@ async function enqueueMessage(input: EnqueueInternal): Promise<WhatsAppQueueItem
   });
 
   void syncContactToSupabase(contact);
-  void syncLogToSupabase(log);
+  // The remote log is written by the server dispatcher. Baileys logs are
+  // synced after the dispatcher identifies the active provider.
   void drainWhatsAppQueue();
   return job;
 }
@@ -274,6 +310,8 @@ export function enqueueTextMessage(input: WhatsAppTextInput): Promise<WhatsAppQu
     optIn: input.optIn === true,
     payload: { text },
     relatedEntity: input.relatedEntity,
+    purpose: input.purpose,
+    templateParams: input.templateParams,
   });
 }
 
@@ -294,6 +332,8 @@ export function enqueueImageMessage(input: WhatsAppImageInput): Promise<WhatsApp
       caption: (input.caption ?? "").trim().slice(0, 1_024),
     },
     relatedEntity: input.relatedEntity,
+    purpose: input.purpose,
+    templateParams: input.templateParams,
   });
 }
 
@@ -312,6 +352,8 @@ export function enqueueDocumentMessage(input: WhatsAppDocumentInput): Promise<Wh
       caption: (input.caption ?? "").trim().slice(0, 1_024),
     },
     relatedEntity: input.relatedEntity,
+    purpose: input.purpose,
+    templateParams: input.templateParams,
   });
 }
 
@@ -347,40 +389,40 @@ async function updateJobAndLog(
   return updatedLog;
 }
 
-async function sendQueuedJob(job: WhatsAppQueueItem): Promise<string> {
-  if (job.kind === "text") {
-    if (!job.payload.text) throw new WhatsAppApiError(400, "INVALID_BODY", "El mensaje está vacío.");
-    const result = await sendWhatsAppText({
-      to: job.to,
-      text: job.payload.text,
-      messageId: job.id,
-    });
-    return result.messageId;
+async function sendQueuedJob(
+  job: WhatsAppQueueItem,
+  log: WhatsAppLog,
+): Promise<WhatsAppDispatchResult> {
+  if (job.kind === "text" && !job.payload.text) {
+    throw new WhatsAppApiError(400, "INVALID_BODY", "El mensaje está vacío.");
   }
-  if (job.kind === "image") {
-    if (!job.payload.imageBase64) {
-      throw new WhatsAppApiError(400, "INVALID_BODY", "La imagen del mensaje está vacía.");
-    }
-    const result = await sendWhatsAppImage({
-      to: job.to,
-      base64: job.payload.imageBase64,
-      caption: job.payload.caption ?? "",
-      mimetype: job.payload.imageMimeType ?? "image/jpeg",
-      messageId: job.id,
-    });
-    return result.messageId;
+  if (job.kind === "image" && !job.payload.imageBase64) {
+    throw new WhatsAppApiError(400, "INVALID_BODY", "La imagen del mensaje está vacía.");
   }
-  if (!job.payload.documentBase64 || !job.payload.fileName) {
+  if (job.kind === "document" && (!job.payload.documentBase64 || !job.payload.fileName)) {
     throw new WhatsAppApiError(400, "INVALID_BODY", "El documento del mensaje está incompleto.");
   }
-  const result = await sendWhatsAppDocument({
+  return dispatchWhatsAppMessage({
+    logId: log.id,
+    jobId: job.id,
     to: job.to,
-    base64: job.payload.documentBase64,
-    filename: job.payload.fileName,
-    caption: job.payload.caption ?? "",
+    recipientType: job.recipientType,
+    recipientName: job.recipientName ?? null,
+    messageKind: job.kind,
+    purpose: job.purpose ?? "otro",
+    relatedEntityType: job.relatedEntityType ?? null,
+    relatedEntityId: job.relatedEntityId ?? null,
+    text: job.payload.text,
+    imageBase64: job.payload.imageBase64,
+    imageMimeType: job.payload.imageMimeType,
+    caption: job.payload.caption,
+    documentBase64: job.payload.documentBase64,
+    documentMimeType: job.payload.documentMimeType,
+    fileName: job.payload.fileName,
+    templateParams: job.templateParams,
     messageId: job.id,
+    logCreatedAt: log.createdAt,
   });
-  return result.messageId;
 }
 
 async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
@@ -420,28 +462,6 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
     return { processed: 0, sent: 0, failed: 0, queued: await countQueued() };
   }
 
-  let session: Awaited<ReturnType<typeof getSessionStatus>>;
-  try {
-    session = await getSessionStatus();
-  } catch (error) {
-    return {
-      processed: 0,
-      sent: 0,
-      failed: 0,
-      queued: await countQueued(),
-      error: asErrorMessage(error),
-    };
-  }
-  if (session.status !== "connected") {
-    return {
-      processed: 0,
-      sent: 0,
-      failed: 0,
-      queued: await countQueued(),
-      skipped: session.status,
-    };
-  }
-
   let processed = 0;
   let sent = 0;
   let failed = 0;
@@ -455,9 +475,14 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
     processed += 1;
 
     try {
-      const messageId = await sendQueuedJob(job);
+      const currentLog = await db.whatsappLogs.where("jobId").equals(job.id).first();
+      if (!currentLog) {
+        throw new WhatsAppApiError(500, "LOG_MISSING", "No se encontró el registro local del envío.");
+      }
+      const result = await sendQueuedJob(job, currentLog);
+      const messageId = result.messageId;
       const sentAt = nowIso();
-      const log = await updateJobAndLog(
+      await updateJobAndLog(
         job,
         {
           status: "sent",
@@ -471,18 +496,27 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
           sentAt,
           updatedAt: sentAt,
           waMessageId: messageId,
+          provider: result.provider,
+          serverManaged: result.provider === "meta",
+          metaMessageId: result.provider === "meta" ? result.messageId : null,
+          templateName: result.templateName ?? null,
+          templateCategory: result.templateCategory ?? null,
+          deliveryStatus: result.deliveryStatus ?? "sent",
           errorMessage: null,
         },
       );
       const contact = await db.contacts.get(job.contactId);
       if (contact) void syncContactToSupabase(contact);
-      void log;
       sent += 1;
     } catch (error) {
       const apiError = error instanceof WhatsAppApiError ? error : null;
       const message = asErrorMessage(error);
       const updatedAt = nowIso();
       const attempts = job.attempts;
+      const failureMetadata: Partial<WhatsAppLog> = {
+        ...providerMetadataFromError(apiError),
+        deliveryStatus: "failed",
+      };
 
       if (apiError?.status === 429 || apiError?.code === "RATE_LIMITED") {
         await updateJobAndLog(
@@ -493,7 +527,7 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
             updatedAt,
             lastError: message,
           },
-          { status: "queued", updatedAt, errorMessage: message },
+          { status: "queued", updatedAt, errorMessage: message, ...failureMetadata },
         );
         break;
       }
@@ -506,7 +540,7 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
             updatedAt,
             lastError: message,
           },
-          { status: "queued", updatedAt, errorMessage: message },
+          { status: "queued", updatedAt, errorMessage: message, ...failureMetadata },
         );
         break;
       }
@@ -519,7 +553,7 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
             updatedAt,
             lastError: message,
           },
-          { status: "queued", updatedAt, errorMessage: message },
+          { status: "queued", updatedAt, errorMessage: message, ...failureMetadata },
         );
         break;
       }
@@ -532,7 +566,7 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
             updatedAt,
             lastError: message,
           },
-          { status: "queued", updatedAt, errorMessage: message },
+          { status: "queued", updatedAt, errorMessage: message, ...failureMetadata },
         );
         break;
       }
@@ -547,7 +581,7 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
         await updateJobAndLog(
           job,
           { status: "failed", updatedAt, lastError: message },
-          { status: "failed", updatedAt, errorMessage: message },
+          { status: "failed", updatedAt, errorMessage: message, ...failureMetadata },
         );
         failed += 1;
         continue;
@@ -563,7 +597,7 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
             updatedAt,
             lastError: message,
           },
-          { status: "failed", attempts: nextAttempts, updatedAt, errorMessage: message },
+          { status: "failed", attempts: nextAttempts, updatedAt, errorMessage: message, ...failureMetadata },
         );
         failed += 1;
         continue;
@@ -579,7 +613,7 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
           updatedAt,
           lastError: message,
         },
-        { status: "queued", attempts: nextAttempts, updatedAt, errorMessage: message },
+        { status: "queued", attempts: nextAttempts, updatedAt, errorMessage: message, ...failureMetadata },
       );
       break;
     }
@@ -588,38 +622,82 @@ async function runWhatsAppDrain(force: boolean): Promise<WhatsAppDrainResult> {
   return { processed, sent, failed, queued: await countQueued() };
 }
 
-/** Poll the bridge for delivery receipts of recently sent messages. */
+/** Poll the active provider for delivery receipts of recently sent messages. */
 export async function refreshWhatsAppDeliveryStatuses(limit = 25): Promise<number> {
   if (!isWhatsAppEnabled()) return 0;
   if (typeof navigator !== "undefined" && !navigator.onLine) return 0;
 
-  const sentLogs = await db.whatsappLogs.where("status").equals("sent").toArray();
-  const candidates = sentLogs
-    .filter((log) => Boolean(log.waMessageId))
+  const recent = await db.whatsappLogs.where("status").anyOf(["sent", "delivered"]).toArray();
+  const candidates = recent
+    .filter((log) => {
+      if (log.provider === "meta") return log.deliveryStatus !== "read";
+      return Boolean(log.waMessageId) && log.status === "sent";
+    })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, limit);
 
   let updated = 0;
   for (const log of candidates) {
+    if (log.provider === "meta") {
+      try {
+        const remote = await getWhatsAppRemoteLogStatus(log.id);
+        const nextDelivery = remote.deliveryStatus ?? log.deliveryStatus;
+        const changed =
+          remote.status !== log.status ||
+          nextDelivery !== log.deliveryStatus ||
+          (remote.metaMessageId ?? null) !== (log.metaMessageId ?? null);
+        if (!changed) continue;
+        const timestamp = nowIso();
+        const patch: Partial<WhatsAppLog> = {
+          provider: "meta",
+          status: remote.status,
+          deliveryStatus: nextDelivery ?? undefined,
+          metaMessageId: remote.metaMessageId ?? log.metaMessageId ?? null,
+          templateName: remote.templateName ?? log.templateName ?? null,
+          templateCategory: remote.templateCategory ?? log.templateCategory ?? null,
+          errorMessage: remote.status === "failed" ? remote.errorMessage ?? "Meta reportó un error de entrega." : null,
+          updatedAt: timestamp,
+          serverManaged: true,
+        };
+        await db.whatsappLogs.update(log.id, patch);
+        updated += 1;
+      } catch {
+        // The remote log may not exist yet; it will be picked up on the next tick.
+      }
+      continue;
+    }
+
     if (!log.waMessageId) continue;
     try {
       const delivery = await getWhatsAppMessageStatus(log.waMessageId);
       let nextStatus: WhatsAppLogStatus | null = null;
-      if (["delivered", "read", "played"].includes(delivery.status)) nextStatus = "delivered";
-      else if (delivery.status === "failed") nextStatus = "failed";
-      if (!nextStatus || nextStatus === log.status) continue;
+      let nextDelivery: WhatsAppDeliveryStatus | null = null;
+      if (delivery.status === "delivered") {
+        nextStatus = "delivered";
+        nextDelivery = "delivered";
+      } else if (delivery.status === "read" || delivery.status === "played") {
+        nextStatus = "delivered";
+        nextDelivery = "read";
+      } else if (delivery.status === "failed") {
+        nextStatus = "failed";
+        nextDelivery = "failed";
+      } else if (delivery.status === "sent") {
+        nextStatus = "sent";
+        nextDelivery = "sent";
+      }
+      if (!nextStatus) continue;
+      if (nextStatus === log.status && nextDelivery === log.deliveryStatus) continue;
       const timestamp = nowIso();
-      await db.whatsappLogs.update(log.id, {
+      const errorMessage = nextStatus === "failed" ? "WhatsApp reportó un error de entrega." : null;
+      const patch: Partial<WhatsAppLog> = {
+        provider: "baileys",
         status: nextStatus,
+        deliveryStatus: nextDelivery ?? undefined,
         updatedAt: timestamp,
-        errorMessage: nextStatus === "failed" ? "WhatsApp reportó un error de entrega." : null,
-      });
-      void syncLogToSupabase({
-        ...log,
-        status: nextStatus,
-        updatedAt: timestamp,
-        errorMessage: nextStatus === "failed" ? "WhatsApp reportó un error de entrega." : null,
-      });
+        errorMessage,
+      };
+      await db.whatsappLogs.update(log.id, patch);
+      void syncLogToSupabase({ ...log, ...patch });
       updated += 1;
     } catch {
       // The UI will retry on the next tick; the local queue is unaffected.

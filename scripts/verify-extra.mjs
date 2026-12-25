@@ -49,7 +49,7 @@ try {
   await page.getByText("Producto no pedido", { exact: true }).waitFor();
 
   await page.goto(`${BASE}/configuracion/whatsapp`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("heading", { name: "WhatsApp vinculado" }).waitFor();
+  await page.getByRole("heading", { name: "WhatsApp", exact: true }).waitFor();
   const setupShown = (await page.getByText("Integración deshabilitada en este build").count()) > 0;
   console.log("whatsapp page:", setupShown ? "integration disabled (expected in default build)" : "integration enabled");
   if (setupShown) {

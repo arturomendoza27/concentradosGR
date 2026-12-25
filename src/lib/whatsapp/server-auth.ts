@@ -5,6 +5,7 @@ import type { Role } from "@/lib/domain/types";
 export interface WhatsAppActor {
   id: string;
   role: Role;
+  name: string;
 }
 
 function isRole(value: unknown): value is Role {
@@ -45,7 +46,7 @@ export async function authenticateWhatsAppRequest(
   request: NextRequest,
 ): Promise<WhatsAppActor | NextResponse> {
   if (process.env.WA_DEV_ALLOW_UNAUTHENTICATED === "true") {
-    return { id: "dev", role: "ADMIN" };
+    return { id: "dev", role: "ADMIN", name: "Modo desarrollo" };
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -77,12 +78,13 @@ export async function authenticateWhatsAppRequest(
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role,full_name")
     .eq("id", userData.user.id)
     .maybeSingle();
   if (profileError || !isRole(profile?.role)) {
     return whatsappErrorResponse(403, "PROFILE_REQUIRED", "Tu usuario no tiene un perfil de tienda válido.");
   }
 
-  return { id: userData.user.id, role: profile.role };
+  const fullName = typeof profile.full_name === "string" && profile.full_name.trim() ? profile.full_name.trim() : "Usuario";
+  return { id: userData.user.id, role: profile.role, name: fullName };
 }

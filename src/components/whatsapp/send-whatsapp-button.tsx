@@ -4,15 +4,24 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { FileText, ImageIcon, MessageCircle, Paperclip, ShieldCheck } from "lucide-react";
 import { db } from "@/lib/db/db";
-import { isWhatsAppEnabled } from "@/lib/whatsapp/api";
+import { getWhatsAppRouteInfo, isWhatsAppEnabled } from "@/lib/whatsapp/api";
 import { tryNormalizePhoneE164 } from "@/lib/whatsapp/phone";
 import {
   enqueueDocumentMessage,
   enqueueImageMessage,
   enqueueTextMessage,
 } from "@/lib/whatsapp/whatsappService";
-import type { WhatsAppRecipientType } from "@/lib/whatsapp/types";
-import { WHATSAPP_RECIPIENT_LABELS } from "@/lib/whatsapp/labels";
+import type {
+  WhatsAppMessageKind,
+  WhatsAppPurpose,
+  WhatsAppRecipientType,
+  WhatsAppRouteInfo,
+} from "@/lib/whatsapp/types";
+import {
+  WHATSAPP_PROVIDER_LABELS,
+  WHATSAPP_PURPOSE_LABELS,
+  WHATSAPP_RECIPIENT_LABELS,
+} from "@/lib/whatsapp/labels";
 import { Badge } from "@/components/ui/badge";
 import { Button, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
@@ -28,6 +37,10 @@ export interface SendWhatsAppButtonProps {
   documentBase64?: string | null;
   documentFileName?: string | null;
   relatedEntity?: { type: string; id: string } | null;
+  /** Business flow used by Meta Cloud API to select an approved template. */
+  purpose?: WhatsAppPurpose;
+  /** Ordered body variables for the approved Meta template. */
+  templateParams?: string[];
   label?: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
@@ -56,6 +69,8 @@ function SendWhatsAppButtonInner({
   documentBase64,
   documentFileName,
   relatedEntity,
+  purpose = "otro",
+  templateParams,
   label = "Enviar por WhatsApp",
   variant = "primary",
   size = "md",
@@ -70,12 +85,16 @@ function SendWhatsAppButtonInner({
   const [optIn, setOptIn] = useState(recipientType === "supplier" || defaultOptIn);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [routeInfo, setRouteInfo] = useState<WhatsAppRouteInfo | null>(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
 
   const normalizedPhone = useMemo(() => tryNormalizePhoneE164(phone), [phone]);
   const initialDisplayPhone = initialPhone ? tryNormalizePhoneE164(initialPhone) ?? initialPhone : "";
   const previewText = (message ?? "").trim();
   const hasImage = Boolean(imageDataUrl);
   const hasDocument = Boolean(documentBase64 && documentFileName);
+  const messageKind: WhatsAppMessageKind = hasImage ? "image" : hasDocument ? "document" : "text";
 
   const contactResult = useLiveQuery(
     async () => {
@@ -110,6 +129,38 @@ function SendWhatsAppButtonInner({
     setOptIn(currentContact?.whatsappOptIn === true);
   }, [open, recipientType, normalizedPhone, currentContact?.id, currentContact?.whatsappOptIn]);
 
+  useEffect(() => {
+    if (!open || !normalizedPhone) {
+      setRouteInfo(null);
+      setRouteError(null);
+      setRouteLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setRouteInfo(null);
+    setRouteError(null);
+    setRouteLoading(true);
+    void getWhatsAppRouteInfo({ to: normalizedPhone, purpose, kind: messageKind })
+      .then((info) => {
+        if (!cancelled) setRouteInfo(info);
+      })
+      .catch((caught) => {
+        if (!cancelled) {
+          setRouteError(
+            caught instanceof Error
+              ? caught.message
+              : "No se pudo consultar el proveedor activo.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRouteLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, normalizedPhone, purpose, messageKind]);
+
   const openModal = () => {
     setPhone(initialDisplayPhone);
     setName(initialName ?? "");
@@ -126,6 +177,10 @@ function SendWhatsAppButtonInner({
     }
     if (recipientType === "customer" && !optIn) {
       setError("Marca la autorización del cliente antes de enviar. Sin opt-in no se encola el mensaje.");
+      return;
+    }
+    if (routeInfo && !routeInfo.allowed) {
+      setError(routeInfo.reason ?? "El proveedor activo no permite este envío en este momento.");
       return;
     }
     if (!hasImage && !hasDocument && !previewText) {
@@ -145,6 +200,8 @@ function SendWhatsAppButtonInner({
           imageDataUrl: imageDataUrl as string,
           caption: previewText,
           relatedEntity,
+          purpose,
+          templateParams,
         });
       } else if (hasDocument) {
         await enqueueDocumentMessage({
@@ -156,6 +213,8 @@ function SendWhatsAppButtonInner({
           fileName: documentFileName as string,
           caption: previewText,
           relatedEntity,
+          purpose,
+          templateParams,
         });
       } else {
         await enqueueTextMessage({
@@ -165,9 +224,11 @@ function SendWhatsAppButtonInner({
           optIn,
           text: previewText,
           relatedEntity,
+          purpose,
+          templateParams,
         });
       }
-      toast.success("Mensaje en cola. Se enviará cuando el WhatsApp del negocio esté conectado.");
+      toast.success("Mensaje en cola. Se enviará por el proveedor activo cuando haya conexión.");
       setOpen(false);
       onQueued?.();
     } catch (caught) {
@@ -237,7 +298,7 @@ function SendWhatsAppButtonInner({
         open={open}
         onClose={() => setOpen(false)}
         title="Enviar por WhatsApp"
-        description="El mensaje se guarda en la cola del dispositivo y se envía cuando el WhatsApp del negocio esté conectado."
+        description="El mensaje se guarda en la cola del dispositivo y se envía por el proveedor activo cuando haya conexión."
         size="md"
         footer={
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -247,6 +308,7 @@ function SendWhatsAppButtonInner({
             <Button
               variant="primary"
               loading={sending}
+              disabled={Boolean(routeInfo && !routeInfo.allowed)}
               leftIcon={<MessageCircle className="h-4 w-4" aria-hidden />}
               onClick={() => void handleSend()}
             >
@@ -259,6 +321,7 @@ function SendWhatsAppButtonInner({
           <Badge tone={recipientType === "supplier" ? "forest" : "info"}>
             {WHATSAPP_RECIPIENT_LABELS[recipientType]}
           </Badge>
+          <Badge tone="neutral">{WHATSAPP_PURPOSE_LABELS[purpose]}</Badge>
           {hasImage ? (
             <span className="inline-flex items-center gap-1.5 text-xs text-ink/45">
               <ImageIcon className="h-3.5 w-3.5" aria-hidden />
@@ -266,6 +329,50 @@ function SendWhatsAppButtonInner({
             </span>
           ) : null}
         </div>
+
+        {routeLoading ? (
+          <p className="mb-4 rounded-2xl bg-stone-50 px-3.5 py-2.5 text-xs text-ink/50">
+            Consultando el proveedor activo y la ventana de servicio de 24 h…
+          </p>
+        ) : routeInfo ? (
+          <div
+            className={
+              routeInfo.allowed
+                ? "mb-4 rounded-2xl border border-forest-700/15 bg-forest-50/60 px-3.5 py-3"
+                : "mb-4 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-3"
+            }
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={routeInfo.provider === "meta" ? "info" : "neutral"}>
+                {WHATSAPP_PROVIDER_LABELS[routeInfo.provider]}
+              </Badge>
+              <span className="text-xs font-semibold text-ink/65">
+                {routeInfo.provider === "baileys"
+                  ? "Envío directo por dispositivo vinculado"
+                  : routeInfo.channel === "template"
+                    ? `Plantilla aprobada: ${routeInfo.templateName ?? "—"}`
+                    : "Texto libre (ventana de 24 h abierta)"}
+              </span>
+            </div>
+            {routeInfo.costHint ? (
+              <p className="mt-1.5 text-[11px] leading-relaxed text-ink/50">{routeInfo.costHint}</p>
+            ) : null}
+            {!routeInfo.allowed && routeInfo.reason ? (
+              <p className="mt-1.5 text-xs font-semibold leading-relaxed text-red-700">{routeInfo.reason}</p>
+            ) : null}
+            {routeInfo.channel === "template" && routeInfo.allowed ? (
+              <p className="mt-1.5 text-[11px] leading-relaxed text-ink/50">
+                Con Meta, el mensaje de abajo se usa para envío libre; fuera de la ventana se envía la
+                plantilla configurada para {WHATSAPP_PURPOSE_LABELS[purpose]}.
+              </p>
+            ) : null}
+          </div>
+        ) : routeError ? (
+          <p className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+            No se pudo consultar el proveedor activo ({routeError}). El mensaje se encolará y se decidirá al
+            recuperar conexión.
+          </p>
+        ) : null}
 
         <div className="rounded-3xl border border-ink/[0.06] bg-stone-50 p-4">{contentPreview}</div>
 

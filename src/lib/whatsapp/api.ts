@@ -2,32 +2,57 @@
 
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
+  WhatsAppConfigPublic,
   WhatsAppDeliveryResponse,
+  WhatsAppDispatchInput,
+  WhatsAppDispatchResult,
+  WhatsAppMessageKind,
+  WhatsAppProvider,
+  WhatsAppPurpose,
+  WhatsAppRemoteLogStatus,
+  WhatsAppRouteInfo,
   WhatsAppSendResponse,
   WhatsAppSessionState,
+  WhatsAppTemplate,
 } from "./types";
 
 export class WhatsAppApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly retryAfterMs: number | null;
+  readonly provider: WhatsAppProvider | null;
 
-  constructor(status: number, code: string, message: string, retryAfterMs: number | null = null) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    retryAfterMs: number | null = null,
+    provider: WhatsAppProvider | null = null,
+  ) {
     super(message);
     this.name = "WhatsAppApiError";
     this.status = status;
     this.code = code;
     this.retryAfterMs = retryAfterMs;
+    this.provider = provider;
   }
 }
 
+export function isBaileysEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_WHATSAPP_ENABLED === "true";
+}
+
+export function isMetaEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_META_WHATSAPP_ENABLED === "true";
+}
+
 /**
- * The bridge token must never reach the browser. All calls go through the
- * authenticated Next.js proxy at /api/whatsapp/*, which verifies the Supabase
- * session and injects the bridge token server-side.
+ * The module is enabled when at least one provider is compiled in. Baileys
+ * calls still go through the authenticated Next.js proxy; Meta calls go to
+ * server-side routes that never expose the Graph API token to the browser.
  */
 export function isWhatsAppEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_WHATSAPP_ENABLED === "true";
+  return isBaileysEnabled() || isMetaEnabled();
 }
 
 async function authHeaders(): Promise<Headers> {
@@ -75,11 +100,15 @@ async function toApiError(response: Response): Promise<WhatsAppApiError> {
   }
   const retryAfter = Number(response.headers.get("retry-after") ?? "");
   const retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1_000 : null;
+  const providerHeader = response.headers.get("x-wa-provider");
+  const provider =
+    providerHeader === "baileys" || providerHeader === "meta" ? providerHeader : null;
   return new WhatsAppApiError(
     response.status,
     detail?.code ?? "WHATSAPP_HTTP_ERROR",
     detail?.message ?? `WhatsApp respondió con error ${response.status}.`,
     retryAfterMs,
+    provider,
   );
 }
 
@@ -165,6 +194,111 @@ export function sendWhatsAppDocument(input: {
 
 export function getWhatsAppMessageStatus(messageId: string): Promise<WhatsAppDeliveryResponse> {
   return jsonRequest<WhatsAppDeliveryResponse>(`messages/status/${encodeURIComponent(messageId)}`);
+}
+
+export function dispatchWhatsAppMessage(input: WhatsAppDispatchInput): Promise<WhatsAppDispatchResult> {
+  return jsonRequest<WhatsAppDispatchResult>("dispatch", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getWhatsAppRouteInfo(input: {
+  to: string;
+  purpose: WhatsAppPurpose;
+  kind: WhatsAppMessageKind;
+}): Promise<WhatsAppRouteInfo> {
+  const query = new URLSearchParams({
+    to: input.to,
+    purpose: input.purpose,
+    kind: input.kind,
+  });
+  return jsonRequest<WhatsAppRouteInfo>(`route-info?${query.toString()}`);
+}
+
+export function getWhatsAppConfig(): Promise<WhatsAppConfigPublic> {
+  return jsonRequest<WhatsAppConfigPublic>("config");
+}
+
+export interface SaveWhatsAppConfigInput {
+  mode?: WhatsAppProvider;
+  meta?: {
+    phoneNumberId: string;
+    wabaId: string;
+    accessToken: string;
+    appSecret: string;
+    verifyToken: string;
+    businessPhoneE164: string;
+  };
+}
+
+export function saveWhatsAppConfig(input: SaveWhatsAppConfigInput): Promise<WhatsAppConfigPublic> {
+  return jsonRequest<WhatsAppConfigPublic>("config", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function testMetaWhatsAppConnection(): Promise<WhatsAppConfigPublic> {
+  return jsonRequest<WhatsAppConfigPublic>("config/test", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function getMetaWhatsAppTemplates(): Promise<WhatsAppTemplate[]> {
+  return jsonRequest<WhatsAppTemplate[]>("meta/templates");
+}
+
+export function syncMetaWhatsAppTemplates(): Promise<{ templates: WhatsAppTemplate[] }> {
+  return jsonRequest<{ templates: WhatsAppTemplate[] }>("meta/templates/sync", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export interface CreateMetaTemplateInput {
+  name: string;
+  language: string;
+  category: "UTILITY" | "MARKETING" | "AUTHENTICATION";
+  purpose: WhatsAppPurpose | null;
+  components: unknown[];
+}
+
+export function createMetaWhatsAppTemplate(
+  input: CreateMetaTemplateInput,
+): Promise<{ templates: WhatsAppTemplate[]; created: WhatsAppTemplate | null }> {
+  return jsonRequest("meta/templates", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function assignMetaTemplatePurpose(
+  templateId: string,
+  purpose: WhatsAppPurpose | null,
+): Promise<{ template: WhatsAppTemplate }> {
+  return jsonRequest("meta/templates/" + encodeURIComponent(templateId), {
+    method: "PATCH",
+    body: JSON.stringify({ purpose }),
+  });
+}
+
+export function updateMetaWhatsAppTemplate(
+  templateId: string,
+  input: {
+    category: "UTILITY" | "MARKETING" | "AUTHENTICATION";
+    components: unknown[];
+  },
+): Promise<{ template: WhatsAppTemplate }> {
+  return jsonRequest("meta/templates/" + encodeURIComponent(templateId), {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getWhatsAppRemoteLogStatus(logId: string): Promise<WhatsAppRemoteLogStatus> {
+  return jsonRequest<WhatsAppRemoteLogStatus>(`logs/${encodeURIComponent(logId)}/status`);
 }
 
 /**

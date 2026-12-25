@@ -1,6 +1,8 @@
 import type {
   WhatsAppLogStatus,
   WhatsAppMessageKind,
+  WhatsAppProvider,
+  WhatsAppPurpose,
   WhatsAppQueueStatus,
   WhatsAppRecipientType,
   WhatsAppSessionStatus,
@@ -63,4 +65,26 @@ export const WHATSAPP_KIND_LABELS: Record<WhatsAppMessageKind, string> = {
 export const WHATSAPP_RECIPIENT_LABELS: Record<WhatsAppRecipientType, string> = {
   customer: "Cliente",
   supplier: "Proveedor",
+};
+
+export const WHATSAPP_PROVIDER_LABELS: Record<WhatsAppProvider, string> = {
+  baileys: "Dispositivo vinculado (Baileys)",
+  meta: "Meta Cloud API (oficial)",
+};
+
+export const WHATSAPP_PURPOSE_LABELS: Record<WhatsAppPurpose, string> = {
+  ticket_venta: "Ticket de venta",
+  pedido_proveedor: "Pedido a proveedor",
+  cmr_recepcion: "CMR / recepción",
+  recordatorio_pago: "Recordatorio de pago",
+  otro: "Otro",
+};
+
+export const WHATSAPP_TEMPLATE_STATUS_TONES: Record<string, BadgeTone> = {
+  APPROVED: "success",
+  PENDING: "warning",
+  REJECTED: "danger",
+  PAUSED: "warning",
+  DISABLED: "danger",
+  DELETED: "neutral",
 };

@@ -107,6 +107,12 @@ export function TicketModal({
               message={shareText}
               imageDataUrl={image?.dataUrl ?? null}
               relatedEntity={{ type: "sale", id: sale.id }}
+              purpose="ticket_venta"
+              templateParams={[
+                sale.customerName ?? "cliente",
+                sale.number,
+                formatMoney(sale.totalCents, { currency: business.currency }),
+              ]}
               disabled={!image}
             />
           ) : null}
