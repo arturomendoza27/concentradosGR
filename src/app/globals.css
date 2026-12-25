@@ -1,0 +1,198 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --bottom-nav-height: calc(68px + env(safe-area-inset-bottom));
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: #f7f4ec;
+}
+
+body {
+  min-height: 100dvh;
+  background:
+    radial-gradient(circle at 100% -10%, rgba(239, 169, 53, 0.08), transparent 30rem),
+    radial-gradient(circle at -10% 0%, rgba(15, 92, 74, 0.06), transparent 28rem),
+    #f7f4ec;
+  color: #16251f;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+::selection {
+  background: rgba(239, 169, 53, 0.35);
+}
+
+*:focus-visible {
+  outline-color: rgba(15, 92, 74, 0.5);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(22, 37, 31, 0.18);
+  background-clip: padding-box;
+}
+
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+.safe-bottom {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+.pb-bottom-nav {
+  padding-bottom: calc(var(--bottom-nav-height) + 1rem);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.brand-panel {
+  background:
+    radial-gradient(circle at 15% 20%, rgba(239, 169, 53, 0.22), transparent 18rem),
+    radial-gradient(circle at 85% 85%, rgba(61, 155, 123, 0.26), transparent 22rem),
+    #0b3a30;
+}
+.brand-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+.pos-surface {
+  background:
+    radial-gradient(circle at 20% -20%, rgba(239, 169, 53, 0.12), transparent 25rem),
+    #f7f4ec;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle paper-like card for tickets */
+.ticket-edge {
+  background-image: radial-gradient(circle at 8px 8px, transparent 7px, #ffffff 7.5px);
+  background-size: 16px 16px;
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes softPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes barGrow {
+  from {
+    transform: scaleY(0.02);
+    opacity: 0.5;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.animate-bar {
+  transform-origin: bottom;
+  animation: barGrow 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.animate-slide-up {
+  animation: slideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Make native date/number controls comfortable on touch screens */
+input[type="date"],
+input[type="time"] {
+  min-height: 3rem;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

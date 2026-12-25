@@ -1,0 +1,10 @@
+packages:
+  - "."
+
+# Flat node_modules. This avoids Windows junction issues with the local Node runtime
+# and keeps the project portable for other developers on Windows.
+nodeLinker: hoisted
+
+allowBuilds:
+  esbuild: true
+  tesseract.js: true

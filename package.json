@@ -1,0 +1,51 @@
+{
+  "name": "concentradosgr",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "description": "ConcentradosGR — PWA offline-first para inventario dual bulto/granel, POS, compras y caja.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "verify:browser": "node scripts/verify-browser.mjs",
+    "verify:mobile": "node scripts/verify-mobile.mjs",
+    "verify:extra": "node scripts/verify-extra.mjs",
+    "verify:sw": "node scripts/debug-sw.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.4",
+    "clsx": "^2.1.1",
+    "dexie": "^4.0.11",
+    "dexie-react-hooks": "^1.1.7",
+    "html5-qrcode": "^2.3.8",
+    "lucide-react": "^0.475.0",
+    "next": "15.5.31",
+    "qrcode": "^1.5.4",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "tailwind-merge": "^2.6.0",
+    "tesseract.js": "^6.0.1",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@serwist/next": "^9.6.0",
+    "@types/node": "^22.13.5",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "autoprefixer": "^10.4.20",
+    "fake-indexeddb": "^6.0.0",
+    "playwright-core": "^1.66.1",
+    "postcss": "^8.4.49",
+    "serwist": "^9.6.0",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  },
+  "packageManager": "pnpm@11.28.5"
+}
