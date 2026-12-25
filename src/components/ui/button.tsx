@@ -2,10 +2,10 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type Variant = "primary" | "amber" | "secondary" | "ghost" | "danger" | "outline";
-type Size = "sm" | "md" | "lg" | "icon";
+export type ButtonVariant = "primary" | "amber" | "secondary" | "ghost" | "danger" | "outline";
+export type ButtonSize = "sm" | "md" | "lg" | "icon";
 
-const VARIANTS: Record<Variant, string> = {
+const VARIANTS: Record<ButtonVariant, string> = {
   primary:
     "bg-forest-700 text-white shadow-[0_10px_24px_-12px_rgba(15,92,74,0.8)] hover:bg-forest-800 active:bg-forest-900",
   amber: "bg-amber-400 text-ink shadow-[0_10px_24px_-12px_rgba(223,143,30,0.9)] hover:bg-amber-300 active:bg-amber-500",
@@ -15,7 +15,7 @@ const VARIANTS: Record<Variant, string> = {
   danger: "bg-danger text-white hover:bg-[#a43022]",
 };
 
-const SIZES: Record<Size, string> = {
+const SIZES: Record<ButtonSize, string> = {
   sm: "h-11 px-4 text-sm rounded-xl gap-1.5",
   md: "h-12 px-5 text-sm rounded-2xl gap-2",
   lg: "h-14 px-6 text-base rounded-2xl gap-2.5",
@@ -23,8 +23,8 @@ const SIZES: Record<Size, string> = {
 };
 
 export function buttonClasses(options: {
-  variant?: Variant;
-  size?: Size;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
   fullWidth?: boolean;
   className?: string;
 } = {}): string {
@@ -39,8 +39,8 @@ export function buttonClasses(options: {
 }
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: Variant;
-  size?: Size;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
   loading?: boolean;
   fullWidth?: boolean;
   leftIcon?: ReactNode;

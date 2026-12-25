@@ -35,6 +35,8 @@ import {
 } from "@/lib/domain/reports";
 import { formatDate, formatDateTime, formatMoney, formatPercent, formatQty, downloadCsv } from "@/lib/format";
 import { openWhatsApp } from "@/lib/print/share";
+import { isWhatsAppEnabled } from "@/lib/whatsapp/api";
+import { SendWhatsAppButton } from "@/components/whatsapp/send-whatsapp-button";
 import { cn } from "@/lib/utils";
 import type { PaymentMethod, Role, SupplierInvoice } from "@/lib/domain/types";
 import { Badge } from "@/components/ui/badge";
@@ -138,6 +140,7 @@ function ReportsView() {
   const actor = useActor();
   const business = useAppStore((state) => state.business);
   const role = user?.role ?? "CASHIER";
+  const whatsappEnabled = isWhatsAppEnabled();
   const allowedTabs = useMemo(() => TABS.filter((tab) => tab.roles.includes(role)), [role]);
   const [tab, setTab] = useState<TabId>(allowedTabs[0]?.id ?? "sales");
   const [preset, setPreset] = useState<Preset>("month");
@@ -183,7 +186,12 @@ function ReportsView() {
   const openings = useLiveQuery(() => getOpenings(120), []);
   const shrinkage = useLiveQuery(() => getShrinkage(120), []);
   const products = useLiveQuery(() => db.products.toArray(), []);
+  const supplierList = useLiveQuery(() => db.suppliers.toArray(), []);
   const productNames = useMemo(() => new Map((products ?? []).map((product) => [product.id, product.name])), [products]);
+  const supplierPhones = useMemo(
+    () => new Map((supplierList ?? []).map((supplier) => [supplier.id, supplier.phone ?? null])),
+    [supplierList],
+  );
 
   const canExport =
     (activeTab === "profit" && Boolean(profit)) ||
@@ -634,19 +642,32 @@ function ReportsView() {
                           <td className="px-3 py-3 text-right text-ink/55">{formatMoney(sale.totalCents)}</td>
                           <td className="px-3 py-3 text-right font-bold text-amber-800">{formatMoney(sale.balanceCents)}</td>
                           <td className="py-3 pl-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openWhatsApp(
-                                  `Hola ${sale.customerName ?? ""}, te saluda ${business.name}. Te recordamos el saldo pendiente de tu compra ${sale.number}: ${formatMoney(sale.balanceCents)}. ¡Gracias!`,
-                                  sale.customerPhone,
-                                )
-                              }
-                              className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-forest-50 px-3 text-xs font-bold text-forest-800 transition hover:bg-forest-100"
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                              Recordar
-                            </button>
+                            {whatsappEnabled ? (
+                              <SendWhatsAppButton
+                                variant="secondary"
+                                size="sm"
+                                label="Recordar"
+                                recipientType="customer"
+                                phone={sale.customerPhone}
+                                recipientName={sale.customerName}
+                                message={`Hola ${sale.customerName ?? ""}, te saluda ${business.name}. Te recordamos el saldo pendiente de tu compra ${sale.number}: ${formatMoney(sale.balanceCents)}. ¡Gracias!`}
+                                relatedEntity={{ type: "sale", id: sale.id }}
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openWhatsApp(
+                                    `Hola ${sale.customerName ?? ""}, te saluda ${business.name}. Te recordamos el saldo pendiente de tu compra ${sale.number}: ${formatMoney(sale.balanceCents)}. ¡Gracias!`,
+                                    sale.customerPhone,
+                                  )
+                                }
+                                className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-forest-50 px-3 text-xs font-bold text-forest-800 transition hover:bg-forest-100"
+                              >
+                                <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+                                Recordar
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -675,7 +696,7 @@ function ReportsView() {
                 {payables.rows.length === 0 ? (
                   <EmptyState className="border-0 bg-stone-50/70 py-10" icon={<ReceiptText className="h-6 w-6" aria-hidden />} title="No tienes cuentas por pagar" description="Las facturas de proveedor aparecerán aquí al registrar recepciones." />
                 ) : (
-                  <table className="w-full min-w-[960px] text-left text-sm">
+                  <table className="w-full min-w-[1040px] text-left text-sm">
                     <thead>
                       <tr className="border-b border-ink/[0.06] text-[11px] font-bold uppercase tracking-[0.08em] text-ink/35">
                         <th className="py-2.5 pr-3 font-bold">Proveedor</th>
@@ -716,9 +737,23 @@ function ReportsView() {
                           </td>
                           {can(role, "payments.manage") ? (
                             <td className="py-3 pl-3 text-right">
-                              <Button variant="secondary" size="sm" onClick={() => setPaymentInvoice(invoice)}>
-                                Registrar pago
-                              </Button>
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                {whatsappEnabled ? (
+                                  <SendWhatsAppButton
+                                    variant="secondary"
+                                    size="sm"
+                                    label="Recordar"
+                                    recipientType="supplier"
+                                    phone={supplierPhones.get(invoice.supplierId) ?? null}
+                                    recipientName={invoice.supplierName}
+                                    message={`Hola ${invoice.supplierName}, te saluda ${business.name}. Te recordamos el saldo pendiente de la factura ${invoice.number}: ${formatMoney(invoice.balanceCents)}. Gracias.`}
+                                    relatedEntity={{ type: "supplier_invoice", id: invoice.id }}
+                                  />
+                                ) : null}
+                                <Button variant="secondary" size="sm" onClick={() => setPaymentInvoice(invoice)}>
+                                  Registrar pago
+                                </Button>
+                              </div>
                             </td>
                           ) : null}
                         </tr>

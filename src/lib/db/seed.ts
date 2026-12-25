@@ -385,7 +385,12 @@ async function defaultSack(productId: string): Promise<string> {
 
 /** Wipe every local table and reload the demo dataset. Used only by the settings screen. */
 export async function resetDemoData(): Promise<void> {
-  await Promise.all(TABLE_NAMES.map((name) => db.table(name).clear()));
+  await Promise.all([
+    ...TABLE_NAMES.map((name) => db.table(name).clear()),
+    db.contacts.clear(),
+    db.whatsappQueue.clear(),
+    db.whatsappLogs.clear(),
+  ]);
   seedPromise = null;
   await seedDemoData();
 }

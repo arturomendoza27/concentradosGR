@@ -15,7 +15,12 @@
     "verify:browser": "node scripts/verify-browser.mjs",
     "verify:mobile": "node scripts/verify-mobile.mjs",
     "verify:extra": "node scripts/verify-extra.mjs",
-    "verify:sw": "node scripts/debug-sw.mjs"
+    "verify:whatsapp": "node scripts/verify-whatsapp-ui.mjs",
+    "verify:sw": "node scripts/debug-sw.mjs",
+    "wa:install": "npm --prefix wa-bridge install",
+    "wa:dev": "npm --prefix wa-bridge run dev",
+    "wa:build": "npm --prefix wa-bridge run build",
+    "wa:test": "npm --prefix wa-bridge test"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.4",

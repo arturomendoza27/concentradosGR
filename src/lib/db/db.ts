@@ -21,6 +21,7 @@ import type {
   Supplier,
   SupplierInvoice,
 } from "@/lib/domain/types";
+import type { Contact, WhatsAppLog, WhatsAppQueueItem } from "@/lib/whatsapp/types";
 
 /**
  * Local-first database. IndexedDB is the source of truth while offline; the outbox
@@ -47,6 +48,9 @@ export class AppDatabase extends Dexie {
   attachments!: Table<Attachment, string>;
   outbox!: Table<OutboxEntry, string>;
   auditLogs!: Table<AuditLog, string>;
+  contacts!: Table<Contact, string>;
+  whatsappQueue!: Table<WhatsAppQueueItem, string>;
+  whatsappLogs!: Table<WhatsAppLog, string>;
 
   constructor() {
     super("concentradosgr");
@@ -72,6 +76,14 @@ export class AppDatabase extends Dexie {
       attachments: "id, createdAt, uploaded",
       outbox: "id, status, createdAt, nextAttemptAt, table, rowId",
       auditLogs: "id, createdAt, action, entity, entityId",
+    });
+
+    // WhatsApp integration is additive to the business schema. These tables
+    // are device-local and are not part of the business outbox.
+    this.version(2).stores({
+      contacts: "id, phoneE164, type, [phoneE164+type]",
+      whatsappQueue: "id, status, kind, createdAt, nextAttemptAt",
+      whatsappLogs: "id, jobId, status, recipientPhone, createdAt, userId",
     });
   }
 }

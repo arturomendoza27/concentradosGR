@@ -24,6 +24,7 @@ import { INVOICE_STATUS_LABELS, ORDER_STATUS_FLOW, ORDER_STATUS_LABELS } from "@
 import { formatDate, formatDateTime, formatMoney, formatQty } from "@/lib/format";
 import { openAttachment } from "@/lib/files";
 import { openWhatsApp } from "@/lib/print/share";
+import { isWhatsAppEnabled } from "@/lib/whatsapp/api";
 import { cn } from "@/lib/utils";
 import type { OrderStatus } from "@/lib/domain/types";
 import { useAuthStore } from "@/lib/auth/auth-store";
@@ -35,6 +36,7 @@ import { ConfirmDialog } from "@/components/ui/modal";
 import { BackLink, EmptyState, PageHeader, StatCard } from "@/components/ui/misc";
 import { toast } from "@/components/ui/toast";
 import { OrderImageModal } from "@/components/purchases/order-image-modal";
+import { SendWhatsAppButton } from "@/components/whatsapp/send-whatsapp-button";
 import { PermissionDenied } from "@/components/auth/permission-denied";
 
 const STATUS_TONES: Record<OrderStatus, "neutral" | "info" | "warning" | "success" | "forest" | "danger"> = {
@@ -59,6 +61,7 @@ export default function OrderDetailPage() {
   const user = useAuthStore((state) => state.user);
   const actor = useActor();
   const role = user?.role ?? "CASHIER";
+  const whatsappEnabled = isWhatsAppEnabled();
 
   const data = useLiveQuery(async () => {
     if (!id) return null;
@@ -448,19 +451,33 @@ export default function OrderDetailPage() {
                               {receipt.attachmentName}
                             </button>
                           ) : null}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openWhatsApp(
-                                `Hola ${supplier?.contactName ?? supplier?.name ?? ""}, te confirmo la recepción ${receipt.number}${receipt.invoiceNumber ? ` (factura ${receipt.invoiceNumber})` : ""} por ${formatMoney(receipt.invoiceTotalCents)}. Gracias.`,
-                                supplier?.phone,
-                              )
-                            }
-                            className="inline-flex h-11 items-center gap-1.5 rounded-full bg-forest-50 px-3.5 text-xs font-semibold text-forest-800 transition hover:bg-forest-100"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                            Enviar resumen por WhatsApp
-                          </button>
+                          {whatsappEnabled ? (
+                            <SendWhatsAppButton
+                              variant="outline"
+                              size="sm"
+                              className="rounded-full"
+                              label="Enviar resumen por WhatsApp"
+                              recipientType="supplier"
+                              phone={supplier?.phone}
+                              recipientName={supplier?.contactName ?? supplier?.name}
+                              message={`Hola ${supplier?.contactName ?? supplier?.name ?? ""}, te confirmo la recepción ${receipt.number}${receipt.invoiceNumber ? ` (factura ${receipt.invoiceNumber})` : ""} por ${formatMoney(receipt.invoiceTotalCents)}. Gracias.`}
+                              relatedEntity={{ type: "receipt", id: receipt.id }}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openWhatsApp(
+                                  `Hola ${supplier?.contactName ?? supplier?.name ?? ""}, te confirmo la recepción ${receipt.number}${receipt.invoiceNumber ? ` (factura ${receipt.invoiceNumber})` : ""} por ${formatMoney(receipt.invoiceTotalCents)}. Gracias.`,
+                                  supplier?.phone,
+                                )
+                              }
+                              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-forest-50 px-3.5 text-xs font-semibold text-forest-800 transition hover:bg-forest-100"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+                              Enviar resumen por WhatsApp
+                            </button>
+                          )}
                         </div>
                         {receipt.notes ? <p className="mt-2 text-xs italic leading-relaxed text-ink/40">{receipt.notes}</p> : null}
                       </div>

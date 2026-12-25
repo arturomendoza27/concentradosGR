@@ -11,7 +11,7 @@ Decisiones centrales:
 - **POS con planner de inventario**: reserva bultos completos y abre los más antiguos no reservados solo con confirmación explícita y auditada.
 - **CMR** con faltantes, sobrantes, productos no pedidos, bultos dañados convertidos a granel y costos recalculados con peso real.
 - **OCR con revisión humana obligatoria**, factura original adjunta y creación diferida de inventario y cuenta por pagar.
-- **WhatsApp** mediante Web Share API + `wa.me` + QR; sin depender de la API de pago para el MVP.
+- **WhatsApp** mediante Web Share API + `wa.me` + QR; sin depender de la API de pago para el MVP. Se añadió un módulo opcional de dispositivo vinculado con Baileys (ver [`WHATSAPP.md`](WHATSAPP.md)).
 - **Supabase** para Auth, Postgres/RLS, Storage y el esquema de sincronización; el OCR remoto corre en una función de Vercel.
 - **Despliegue inicial** en Vercel + Supabase, con límites de tamaño/duración explícitos y una ruta de endurecimiento para producción.
 
@@ -73,9 +73,11 @@ Un OCR de facturas nunca es exacto. El flujo hace una propuesta, la muestra en u
 
 La API oficial de WhatsApp Cloud permite plantillas y adjuntos, pero exige número verificado, plantillas aprobadas, ventana de atención, consentimiento y costos por conversación. Para el MVP se usa la **Web Share API** (que sí adjunta la imagen como archivo en Android/Chrome y algunos navegadores) y, como fallback, se **descarga la imagen y se abre `wa.me`** con el texto. El usuario adjunta la imagen ya descargada. Esto funciona hoy, sin aprobación de Meta, y es lo que usa la tienda desde el día 1.
 
+> **Extensión posterior (módulo opcional):** se añadió un WhatsApp vinculado por QR con **Baileys** en un microservicio aparte (`wa-bridge`), fuera de Vercel, con cola offline, opt-in y logs. La vía `wa.me` sigue como respaldo manual y la migración a la Cloud API oficial queda como roadmap. Arquitectura, seguridad, despliegue y riesgos: [`WHATSAPP.md`](WHATSAPP.md).
+
 ### 2.7 Nombre
 
-Se mantiene **ConcentradosGR** por continuidad con el negocio. Si la tienda crece a otros rubros, una marca alternativa más neutra es **Báscula POS**. El identificador técnico del proyecto es `concentradosgr`.
+Se mantiene **ConcentradosGR** por continuidad con el negocio. Si la tienda crece a otros rubros, una marca alternativa más neutra es **Báscula POS**. El identificador técnico del proyecto es `concentradosgr`. El nombre **TiendaControl** se usa en la documentación de la integración de WhatsApp como alias del negocio; el módulo funciona independientemente de la marca visible.
 
 ---
 

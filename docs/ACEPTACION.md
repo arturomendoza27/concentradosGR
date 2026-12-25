@@ -30,40 +30,54 @@
 | CRUD de productos con ubicación | Formulario de producto (`location`), ficha y columna en el esquema SQL. |
 | POS usable con una mano | Verificación en viewport 390×844: sin desbordamiento horizontal, carrito como hoja inferior y botones de 44 px o más. |
 
+## Criterios de aceptación de la integración WhatsApp
+
+| # | Criterio | Evidencia | Estado |
+| --- | --- | --- | --- |
+| 1 | Vinculación por QR con Baileys y sesión persistente | `/session/qr` real generó un payload de 277 caracteres; `useMultiFileAuthState` sobre volumen; QR verificado en Chrome real. | Cumple; falta escanear con cuenta real |
+| 2 | El QR se renueva y la UI escucha estado en tiempo real | SSE del bridge a través del proxy + polling de respaldo; Chrome mostró “Tiempo real activo” y QR 280×280. | Cumple; el refresco visual de 20 s no se dejó correr varios ciclos |
+| 3 | Envío de texto, imagen y PDF por API | Endpoints, validación, rate limit y pruebas unitarias; envío de texto sin sesión devuelve 409. | Implementado; no se envió a un número real |
+| 4 | Cola offline con reintentos y logs | `whatsappService` + Dexie + `whatsappLogs`; Chrome encoló un recordatorio con opt-in. | Cumple; drenado real pendiente de cuenta vinculada |
+| 5 | Integración en ticket, pedido, CMR y recordatorios | Botones en `TicketModal`, `OrderImageModal`, detalle de pedido y Reportes; `SendWhatsAppButton` reutilizable. | Implementado; solo el flujo de Cuentas por cobrar se clickeó en Chrome |
+| 6 | Imagen tipo factura / ticket | Canvas en flujos reales + ejemplo `next/og` verificado (PNG 900×1200). | Cumple |
+| 7 | SQL/RLS de contacts, logs y sesiones | `supabase/migrations/0002_whatsapp.sql`. | Implementado; no ejecutado en Supabase |
+| 8 | Despliegue separado de Vercel | Dockerfile, compose y guías Railway/Render/Fly/VPS. | Documentado; no se desplegó |
+| 9 | Seguridad y advertencias legales | Token, auth Supabase, roles, Origin, rate limit, opt-in, secretos; riesgos y migración a API oficial documentados. | Cumple; opt-in se valida en la PWA, no en el bridge |
+
 ## Pruebas ejecutadas
 
 ```text
-Test Files  3 passed (3)
-Tests       10 passed (10)
+PWA (Vitest):
+Test Files  4 passed (4)
+Tests       14 passed (14)
 
-Vitest:
-  ✓ vende bulto y granel del mismo producto, abriendo un bulto solo con confirmación
-  ✓ no vende si el stock total no alcanza y no consume bultos reservados
-  ✓ calcula el precio por margen sobre costo
-  ✓ CMR con peso real, dañados a granel, faltantes y costo promedio
-  ✓ productos no pedidos suman valor a la factura
-  ✓ cierre de caja con ventas, ingresos, egresos y diferencia
-  ✓ sin caja abierta no vende y no permite doble cierre
-  ✓ seed demo consistente: lotes = stock y último kardex = saldos
-  ✓ parser OCR extrae ítems, fechas y total
-  ✓ parser OCR normaliza fechas latinoamericanas
+  ✓ 7 pruebas de dominio (venta mixta, aperturas, CMR, caja)
+  ✓ 1 prueba de consistencia del seed
+  ✓ 2 pruebas del parser OCR
+  ✓ 4 pruebas de normalización E.164/contactos de WhatsApp
+
+Bridge:
+  8/8 pruebas (phone, rate-limit, media)
 ```
 
-- `tsc --noEmit`: sin errores.
-- `next build`: compilado, 17 rutas, service worker generado.
+- `tsc --noEmit`: sin errores (PWA y wa-bridge).
+- `next build`: compilado, 17 páginas prerenderizadas y las rutas API `/api/whatsapp/[...path]`, `/api/whatsapp/image`; service worker generado.
+- `wa-bridge`: `npm run build` correcto, `/health`, auth, QR real, cancelación de pairing, `logout` con QR activo, rate limit 20→429, pruebas de envío sin sesión.
 - Chrome real (Playwright core + Chrome del sistema): login demo, POS mixto, checkout, ticket, kardex, pedido con imagen, CMR, OCR, caja, reportes, ajustes, service worker y POS sin conexión. Un segundo recorrido abrió el formulario de nuevo pedido, el alta de producto con ubicación y la pantalla CMR con “Llenar lo pedido” y producto no pedido; 0 errores de página.
+- Chrome real con bridge local y `WA_DEV_ALLOW_UNAUTHENTICATED`: página de configuración de WhatsApp, QR, modal de envío con opt-in, cola local y render OG. Capturas `26-whatsapp-qr.png`, `28-whatsapp-send-modal.png`, `29-whatsapp-queue.png` y `30-og-ticket.png`. En el build final con la bandera deshabilitada se verificó la vista de activación (`31-whatsapp-disabled.png`).
 - Chrome real en viewport móvil 390×844: login, dashboard, POS, selector de producto y carrito como hoja inferior; desbordamiento horizontal 0 px.
 - Errores de página en la corrida final: **0**. Durante la prueba offline, Next emite un aviso de prefetch RSC fallido (esperado al navegar sin red); no impide cargar el POS y operar.
 
 ## Lo que falta probar antes de un go-live
 
-1. Supabase real: login, RLS con los tres roles, pull inicial, push offline, trigger de kardex y Storage de adjuntos.
+1. Supabase real: login, RLS con los tres roles, sincronización, trigger de kardex, Storage, `contacts`/`whatsapp_logs`/`wa_sessions` y RLS de estas tablas.
 2. OpenAI real con imagen y PDF; precisión del OCR y manejo de facturas de distintos proveedores.
 3. Cámara en Android/iOS; lector USB/Bluetooth en la tablet de la tienda.
 4. Dos dispositivos simultáneos: venta offline concurrente, apertura de caja, recepciones y pagos.
 5. Volumen real: productos, ventas, tiempo de pull completo y almacenamiento local.
-6. Pruebas de impresión térmica si se decide agregarla.
+6. WhatsApp real: escanear con una cuenta dedicada, enviar a un número de prueba, verificar entrega/lectura, revocar desde el teléfono y probar en el hosting del bridge con volumen persistente.
+7. Pruebas de impresión térmica si se decide agregarla.
 
 ## Decisión de alcance
 
-La entrega prioriza que el POS, el kardex y el CMR sean correctos y usables sin internet. La facturación electrónica fiscal, devoluciones, abonos parciales y pagos a proveedores como eventos inmutables quedaron fuera de esta versión y documentados en el roadmap.
+La entrega prioriza que el POS, el kardex y el CMR sean correctos y usables sin internet. La facturación electrónica fiscal, devoluciones, abonos parciales y pagos a proveedores como eventos inmutables quedaron fuera de esta versión y documentados en el roadmap. La integración de WhatsApp es opcional, usa el protocolo no oficial de Baileys y debe tratarse con una cuenta dedicada; la migración a la Cloud API oficial está en el roadmap.

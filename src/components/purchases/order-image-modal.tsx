@@ -7,6 +7,8 @@ import { db } from "@/lib/db/db";
 import { useAppStore } from "@/lib/app-store";
 import { orderShareText, renderOrderImage, type RenderedImage } from "@/lib/print/render";
 import { openWhatsApp, shareImageToWhatsApp } from "@/lib/print/share";
+import { isWhatsAppEnabled } from "@/lib/whatsapp/api";
+import { SendWhatsAppButton } from "@/components/whatsapp/send-whatsapp-button";
 import { downloadBlob, formatMoney } from "@/lib/format";
 import type { PurchaseOrder, PurchaseOrderItem, Supplier } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
@@ -25,6 +27,7 @@ export function OrderImageModal({
   supplier: Supplier;
 }) {
   const business = useAppStore((state) => state.business);
+  const whatsappEnabled = isWhatsAppEnabled();
   const [image, setImage] = useState<RenderedImage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +102,21 @@ export function OrderImageModal({
       size="md"
       footer={
         <div className="space-y-2">
+          {whatsappEnabled ? (
+            <SendWhatsAppButton
+              variant="primary"
+              size="md"
+              className="w-full"
+              label="Enviar pedido por WhatsApp"
+              recipientType="supplier"
+              phone={supplier.phone}
+              recipientName={supplier.contactName ?? supplier.name}
+              message={shareText}
+              imageDataUrl={image?.dataUrl ?? null}
+              relatedEntity={{ type: "purchase_order", id: order.id }}
+              disabled={!image}
+            />
+          ) : null}
           <div className="flex gap-2">
             <Button
               variant="secondary"
@@ -110,13 +128,13 @@ export function OrderImageModal({
               Imagen
             </Button>
             <Button
-              variant="primary"
+              variant={whatsappEnabled ? "secondary" : "primary"}
               className="flex-[1.6]"
               loading={sharing}
               leftIcon={<Share2 className="h-4 w-4" aria-hidden />}
               onClick={() => void share()}
             >
-              Compartir por WhatsApp
+              Compartir manual
             </Button>
           </div>
           <button

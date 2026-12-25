@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Download, Loader2, MessageCircle, Share2 } from "lucide-react";
 import { renderTicketImage, ticketShareText, type RenderedImage } from "@/lib/print/render";
 import { openWhatsApp, shareImageToWhatsApp } from "@/lib/print/share";
+import { isWhatsAppEnabled } from "@/lib/whatsapp/api";
+import { SendWhatsAppButton } from "@/components/whatsapp/send-whatsapp-button";
 import { downloadBlob, formatMoney } from "@/lib/format";
 import type { BusinessSettings, SaleResult } from "@/lib/domain/types";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +58,7 @@ export function TicketModal({
   if (!result) return null;
   const { sale, items, payments } = result;
   const shareText = ticketShareText({ sale, items, payments, business });
+  const whatsappEnabled = isWhatsAppEnabled();
 
   const share = async () => {
     if (!image) {
@@ -92,6 +95,21 @@ export function TicketModal({
       size="md"
       footer={
         <div className="space-y-2">
+          {whatsappEnabled ? (
+            <SendWhatsAppButton
+              variant="primary"
+              size="md"
+              className="w-full"
+              label="Enviar ticket por WhatsApp"
+              recipientType="customer"
+              phone={sale.customerPhone}
+              recipientName={sale.customerName}
+              message={shareText}
+              imageDataUrl={image?.dataUrl ?? null}
+              relatedEntity={{ type: "sale", id: sale.id }}
+              disabled={!image}
+            />
+          ) : null}
           <div className="flex gap-2">
             <Button
               variant="secondary"
@@ -104,14 +122,14 @@ export function TicketModal({
               Imagen
             </Button>
             <Button
-              variant="primary"
+              variant={whatsappEnabled ? "secondary" : "primary"}
               size="md"
               className="flex-[1.6]"
               loading={sharing}
               leftIcon={<Share2 className="h-4 w-4" aria-hidden />}
               onClick={() => void share()}
             >
-              Compartir por WhatsApp
+              Compartir manual
             </Button>
           </div>
           <button

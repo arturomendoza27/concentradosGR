@@ -47,6 +47,14 @@ try {
   await page.screenshot({ path: "verification/25-cmr.png" });
   await page.getByRole("button", { name: "Agregar producto no pedido" }).click();
   await page.getByText("Producto no pedido", { exact: true }).waitFor();
+
+  await page.goto(`${BASE}/configuracion/whatsapp`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "WhatsApp vinculado" }).waitFor();
+  const setupShown = (await page.getByText("Integración deshabilitada en este build").count()) > 0;
+  console.log("whatsapp page:", setupShown ? "integration disabled (expected in default build)" : "integration enabled");
+  if (setupShown) {
+    await page.screenshot({ path: "verification/31-whatsapp-disabled.png" });
+  }
   console.log("extra flow ok");
 } catch (error) {
   console.log("EXTRA FLOW ERROR:", error.message);

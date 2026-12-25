@@ -1,8 +1,8 @@
 # ConcentradosGR
 
-**PWA offline-first para tiendas agropecuarias que venden por bulto y a granel.** POS, inventario dual con kardex, pedidos a proveedores con imagen para WhatsApp, recepción CMR con pesos reales, OCR de facturas con revisión humana, caja, cartera y reportes.
+**PWA offline-first para tiendas agropecuarias que venden por bulto y a granel.** POS, inventario dual con kardex, pedidos a proveedores con imagen para WhatsApp, recepción CMR con pesos reales, OCR de facturas con revisión humana, caja, cartera, reportes y **WhatsApp vinculado por QR** con cola offline.
 
-> Nombre provisional. La marca se mantiene por continuidad con el negocio; si el negocio crece a otros rubros, una alternativa más neutra sería **Báscula POS**.
+> Nombre provisional. La marca se mantiene por continuidad con el negocio; si el negocio crece a otros rubros, una alternativa más neutra sería **Báscula POS**. La integración de WhatsApp de este repositorio se documenta también como módulo de **TiendaControl**.
 
 ![Panel de inicio](verification/02-dashboard.png)
 
@@ -17,6 +17,7 @@
 - **Caja**: apertura, ingresos, egresos, cierre con efectivo contado, diferencia y auditoría.
 - **Reportes**: utilidad separando bultos y granel, ventas, inventario valorizado, cuentas por cobrar, cuentas por pagar, aperturas y mermas, con exportación CSV.
 - **PWA**: manifest, service worker (Serwist/Workbox), instalación, precache de rutas, fallback offline y funcionamiento del POS sin red.
+- **WhatsApp vinculado (Baileys, no oficial)**: vincula el WhatsApp del negocio por QR y envía tickets, pedidos, resúmenes de recepción y recordatorios desde una cola offline con reintentos. Incluye logs, opt-in de clientes, seguridad y roles. Se activa con variables de entorno; sin ellas siguen disponibles los enlaces `wa.me` manuales.
 - **Roles**: dueño, cajero y bodega, con permisos de interfaz y RLS/trigger SQL incluidos para Supabase.
 
 ![POS con carrito](verification/04-pos-cart.png)
@@ -30,8 +31,11 @@
 5. **Cierra la caja** contando el efectivo. Si hay diferencia, escribe el motivo.
 6. **Revisa** Reportes: utilidad por presentación, inventario valorizado, cartera y auditoría. Exporta a CSV cuando lo necesites.
 7. Al final del día, asegúrate de que el indicador de sincronización esté al día o de que los cambios estén en la cola local.
+8. Si usas WhatsApp vinculado, revisa **Configuración → WhatsApp** para confirmar la sesión y la cola de envíos.
 
 La app avisa si estás sin conexión; puedes seguir vendiendo, recibiendo y cerrando caja. La sincronización se reintenta al volver la red.
+
+Si la integración de WhatsApp está habilitada, el dueño puede vincular el número del negocio en **Configuración → WhatsApp**; los envíos quedan en una cola local y se reintentan. [Guía del módulo de WhatsApp](docs/WHATSAPP.md).
 
 ## Inicio rápido
 
@@ -74,11 +78,17 @@ El build genera `public/sw.js` con el precache de la aplicación.
 ### Pruebas
 
 ```bash
-pnpm test        # Vitest: dominio contable, kardex, CMR, caja, seed y parser OCR
+pnpm test        # Vitest: dominio, kardex, CMR, caja, seed, OCR y normalización E.164
 pnpm typecheck   # TypeScript estricto
+
+# bridge de WhatsApp (paquete npm separado)
+cd wa-bridge
+npm test
+npm run typecheck
+npm run build
 ```
 
-Resultado verificado en este workspace: **10/10 pruebas**, build de producción correcto y flujo real en Chrome (login demo, venta mixta, ticket, imagen de pedido, kardex y recarga del POS sin conexión).
+Resultado verificado en este workspace: **14/14 pruebas de la PWA**, **8/8 pruebas del bridge**, build de producción correcto y flujo real en Chrome (login demo, venta mixta, ticket, imagen de pedido, kardex y recarga del POS sin conexión).
 
 Para repetir la verificación de navegador:
 
@@ -93,9 +103,11 @@ $env:VERIFY_BASE_URL = "http://localhost:3100"
 pnpm verify:browser
 pnpm verify:mobile   # viewport 390x844, carrito como hoja inferior
 pnpm verify:extra    # nuevo pedido, formulario de producto y CMR
+# requiere build con NEXT_PUBLIC_WHATSAPP_ENABLED=true y el bridge local:
+# pnpm verify:whatsapp
 ```
 
-Las capturas quedan en `verification/`. La verificación de navegador no sustituye una prueba con credenciales reales de Supabase/OpenAI; ver *Estado de verificación y límites*.
+Las capturas quedan en `verification/`. La verificación de navegador no sustituye una prueba con credenciales reales de Supabase/OpenAI/WhatsApp; ver *Estado de verificación y límites*.
 
 ## Configuración
 
@@ -109,8 +121,13 @@ Copia `.env.example` y completa solo lo que uses:
 | `OPENAI_API_KEY` | Para OCR remoto | Se usa solo en el servidor, nunca llega al navegador |
 | `OPENAI_OCR_MODEL` | No | Modelo de visión; por defecto `gpt-4.1-mini` |
 | `NEXT_PUBLIC_DEMO_DATA` | No | `true` fuerza demo local; `false` la desactiva. Si se omite, se activa solo cuando no hay Supabase |
+| `NEXT_PUBLIC_WHATSAPP_ENABLED` | No | Debe ser `true` y recompilar para mostrar los botones/cola del WhatsApp vinculado |
+| `NEXT_PUBLIC_DEFAULT_COUNTRY_CODE` | No | Indicativo por defecto para números locales; `57` por defecto |
+| `WA_BRIDGE_URL` | Para WhatsApp | URL HTTPS del microservicio `wa-bridge`; solo la usa el proxy de Next.js |
+| `WA_BRIDGE_TOKEN` | Para WhatsApp | Mismo secreto que usa el bridge. **Nunca** debe llevar prefijo `NEXT_PUBLIC_` |
+| `WA_DEV_ALLOW_UNAUTHENTICATED` | Solo local | Permite usar el proxy sin Supabase para pruebas con el bridge; jamás en producción |
 
-No se usa `SUPABASE_SERVICE_ROLE_KEY` en el frontend ni en las rutas actuales.
+`SUPABASE_SERVICE_ROLE_KEY` no se usa en el frontend ni en el proxy. Solo el microservicio `wa-bridge` puede usarla, opcionalmente, para espejar `wa_sessions`; su [README](wa-bridge/README.md) tiene las variables propias del bridge.
 
 ### OCR
 
@@ -121,7 +138,7 @@ No se usa `SUPABASE_SERVICE_ROLE_KEY` en el frontend ni en las rutas actuales.
 ### Supabase
 
 1. Crea un proyecto.
-2. Ejecuta `supabase/migrations/0001_init.sql` en el SQL Editor (o con Supabase CLI).
+2. Ejecuta `supabase/migrations/0001_init.sql` y `supabase/migrations/0002_whatsapp.sql` en el SQL Editor (o con Supabase CLI).
 3. Crea el primer usuario en Authentication. El trigger lo registra como `CASHIER`.
 4. Promuévelo a dueño:
    ```sql
@@ -131,6 +148,36 @@ No se usa `SUPABASE_SERVICE_ROLE_KEY` en el frontend ni en las rutas actuales.
 6. Verifica que el bucket privado `invoices` exista; la migración lo crea con límites de 10 MB y tipos permitidos.
 
 En Vercel, las variables `NEXT_PUBLIC_*` se inyectan en build; cámbialas y vuelve a desplegar si cambian.
+
+### WhatsApp vinculado (Baileys)
+
+La integración permite que el dueño escanee un QR desde **Configuración → WhatsApp** y use esa sesión para enviar documentos desde la PWA. Está **deshabilitada por defecto** (`NEXT_PUBLIC_WHATSAPP_ENABLED=false`); los enlaces manuales `wa.me` existentes siguen funcionando.
+
+> Es una conexión **no oficial** al protocolo de WhatsApp Web. Lee las [advertencias y el roadmap a la API oficial](docs/WHATSAPP.md#10-advertencias-legales-y-de-riesgo). Usa una cuenta dedicada al negocio.
+
+```mermaid
+flowchart LR
+    PWA["PWA: cola IndexedDB + SSE"] -->|"Supabase Bearer"| PROXY["Next.js /api/whatsapp/*"]
+    PROXY -->|"WA_BRIDGE_TOKEN"| BRIDGE["wa-bridge<br/>Fastify + Baileys"]
+    BRIDGE <-->|"volume auth_info"| VOL["Sesión persistente"]
+    BRIDGE -->|"WebSocket"| WA["WhatsApp Web"]
+```
+
+Puesta en marcha:
+
+1. Sigue [wa-bridge/README.md](wa-bridge/README.md) para desplegar el microservicio con volumen persistente y su `npm install`/`npm run build` (no forma parte del workspace pnpm). Define `WA_BRIDGE_TOKEN`.
+2. Aplica `supabase/migrations/0002_whatsapp.sql`.
+3. En Vercel añade `WA_BRIDGE_URL`, `WA_BRIDGE_TOKEN` y `NEXT_PUBLIC_WHATSAPP_ENABLED=true`, y vuelve a desplegar.
+4. Entra como dueño a **Configuración → WhatsApp → Vincular dispositivo** y escanea el QR.
+
+Qué incluye:
+
+- QR en modal con refresco automático, SSE y polling de respaldo.
+- Cola offline (`whatsappQueue` en IndexedDB) con reintentos con backoff, recarga tras cerrar la pestaña y estados `queued/sent/delivered/failed`.
+- Botones reutilizables en ticket, pedido, resumen de CMR y recordatorios de cuentas por cobrar/pagar.
+- Opt-in explícito para clientes; proveedores registrados no lo requieren. Contactos y logs se espejan a Supabase.
+- Los adjuntos se generan en Canvas antes de encolar (para que viajen offline) y existe un ejemplo server-side con `next/og` en `/api/whatsapp/image`.
+- Guía completa: [docs/WHATSAPP.md](docs/WHATSAPP.md).
 
 ## Arquitectura en una vista
 
@@ -176,7 +223,9 @@ Documentos detallados:
 - [Arquitectura, sincronización, despliegue, roadmap y preguntas abiertas](docs/ARQUITECTURA.md)
 - [Modelo de datos y relación con la adenda bulto/granel](docs/MODELO-DATOS.md)
 - [Matriz de aceptación y evidencia de pruebas](docs/ACEPTACION.md)
-- [Esquema SQL/RLS/trigger](supabase/migrations/0001_init.sql)
+- [WhatsApp vinculado: QR, cola offline, despliegue, riesgos y migración a Cloud API](docs/WHATSAPP.md)
+- [README del microservicio wa-bridge](wa-bridge/README.md)
+- [Esquema SQL/RLS/trigger](supabase/migrations/0001_init.sql) y [migración WhatsApp](supabase/migrations/0002_whatsapp.sql)
 
 ## Estructura del proyecto
 
@@ -193,7 +242,10 @@ src/
       caja/                 # turnos, movimientos, cierres
       reportes/             # utilidad, ventas, inventario, cartera, auditoría
       ajustes/              # negocio, logo, PWA, sync, reset demo
+      configuracion/whatsapp/ # vincular dispositivo, cola, historial, riesgo
     api/ocr/route.ts        # OCR remoto server-side
+    api/whatsapp/[...path]/ # proxy autenticado hacia wa-bridge
+    api/whatsapp/image/     # ejemplo de render con next/og (Satori)
     login/page.tsx
     providers.tsx           # bootstrap local, Serwist, cache de navegación
     sw.ts                   # service worker (se compila a public/sw.js)
@@ -202,6 +254,7 @@ src/
     inventory/              # formulario de producto, precios masivos, ajustes
     purchases/              # proveedor, imagen de pedido
     reports/                # pago a proveedor
+    whatsapp/               # modal QR, botón de envío, runner de cola
     cash/, layout/, auth/, ui/
   lib/
     domain/                 # ventas, inventario, kardex, compras, CMR, caja, reportes
@@ -209,16 +262,18 @@ src/
     sync/engine.ts          # push outbox + pull snapshot + subida de adjuntos
     ocr/                    # parser local, cliente Tesseract
     print/                  # render Canvas de tickets/pedidos + Web Share
+    whatsapp/               # servicio, hook SSE, API, E.164, tipos, imagen OG
     supabase/, auth/, hooks/, files.ts
   test/                     # setup de Vitest/fake-indexeddb
 public/
   manifest.webmanifest      # manifiesto PWA
   icons/                    # iconos any/maskable/apple/favicon
   sounds/                   # beeps del POS (WAV)
-supabase/migrations/         # Postgres + RLS + trigger + Storage
-scripts/                    # generación de iconos/sonidos, verificación Chrome
+wa-bridge/                  # microservicio Node independiente (Baileys, Docker)
+supabase/migrations/         # Postgres + RLS + trigger + Storage + WhatsApp
+scripts/                    # assets y verificación Chrome (incluye WhatsApp UI)
 verification/               # capturas de la verificación real
-docs/                       # arquitectura, modelo, aceptación
+docs/                       # arquitectura, modelo, aceptación, WhatsApp
 ```
 
 ## Reglas contables implementadas
@@ -236,12 +291,14 @@ docs/                       # arquitectura, modelo, aceptación
 
 Verificado:
 
-- `pnpm test`: 10/10.
+- `pnpm test`: 14/14 (incluye 4 pruebas de normalización de números de WhatsApp).
 - `pnpm typecheck`: sin errores.
-- `pnpm build`: compila Next.js 15 y genera el service worker.
+- `pnpm build`: compila Next.js 15, genera el service worker y publica `/api/whatsapp/*`, `/api/whatsapp/image` y `/configuracion/whatsapp`.
 - Chrome real contra la build: login demo, dashboard, venta mixta (bulto + 3,5 kg granel), ticket gráfico, kardex, imagen de pedido con QR, nuevo pedido, formulario de producto con ubicación, CMR con “Llenar lo pedido”, OCR/caja/reportes/ajustes. La apertura forzada de un bulto para cubrir granel está cubierta por las pruebas de dominio y por el flujo de confirmación del checkout.
 - **POS cargado sin conexión** desde el service worker (precache + cache de navegación con URLs string).
 - **Viewport móvil 390×844** sin desbordamiento horizontal: login, dashboard, POS, selector de producto y carrito como hoja inferior.
+- **wa-bridge**: 8/8 pruebas, typecheck y build; arranque real con generación de QR de Baileys (277 caracteres), `/health`, `/session/status` autenticado y rechazo sin token, cancelación de vinculación, `logout` con QR activo, rate limit 20→429 y prueba de envío sin sesión (409).
+- **PWA + bridge en Chrome real** con `WA_DEV_ALLOW_UNAUTHENTICATED`: estado “No vinculado”, SSE “Tiempo real activo”, modal con QR 280×280, botón de recordatorio con opt-in, cola local y render `next/og` de 64.610 bytes; 0 errores de página.
 
 No verificado contra servicios reales (no hay credenciales en este entorno):
 
@@ -250,6 +307,10 @@ No verificado contra servicios reales (no hay credenciales en este entorno):
 - Llamada real a OpenAI y OCR de PDF; la pantalla y el parser local sí están cubiertos por pruebas/visualización.
 - Cámara en Android/iOS físico. En iOS la cámara requiere HTTPS/PWA instalada; el flujo con lector USB/Bluetooth usa el campo de búsqueda y no depende de la cámara.
 - Alertas de vencimiento: no se implementaron porque el catálogo actual no maneja fechas de caducidad; el lote físico y el peso real sí están en el kardex. Está anotado como pregunta abierta.
+- **Qué no se verificó de WhatsApp:** escanear el QR con una cuenta real, enviar un mensaje a un tercero, ver el estado `delivered` en una conversación real y desvincular desde el teléfono. El bridge y la UI se probaron con una sesión sin vincular y un destinatario de prueba; hace falta un staging con una cuenta dedicada para esas pruebas.
+- **Docker:** no se construyó la imagen en este entorno porque Docker no estaba disponible; el `Dockerfile` y `docker-compose.yml` se validaron por revisión y el build TypeScript del bridge sí se ejecutó. Construye la imagen y monta el volumen antes de desplegar.
+- **Supabase y la integración de WhatsApp:** la migración `0002_whatsapp.sql`, el proxy autenticado de Next.js y la sincronización de `contacts`/`whatsapp_logs`/`wa_sessions` no se probaron contra un proyecto Supabase real.
+- La integración de WhatsApp es **no oficial** (Baileys); su hallazgo de código/actualizaciones y los riesgos de restricción están en [docs/WHATSAPP.md](docs/WHATSAPP.md). No se implementó recepción de mensajes entrantes en esta entrega.
 
 Decisiones y límites que conviene conocer:
 
@@ -260,6 +321,8 @@ Decisiones y límites que conviene conocer:
 - La numeración de comprobantes es local y secuencial (`V-000001`, `PED-000001`, etc.). En escenarios multi-dispositivo puede colisionar; se requiere numeración fiscal/servidor antes de facturación real.
 - El catálogo de configuración del negocio (logo, datos, WhatsApp) se guarda en el dispositivo; no se sincroniza en esta entrega.
 - El adjunto original de la factura se guarda en IndexedDB y se sube a Supabase Storage cuando hay sesión; todavía no existe una vista para descargarlo desde otro dispositivo. Queda disponible en el panel de Storage para contabilidad.
+- **WhatsApp vinculado:** el bridge corre como una sola instancia con un volumen persistente para `auth_info/`; no se escala horizontalmente. El QR se emite por SSE y, para resistir cortes de función en Vercel, la PWA también hace polling. La cola se drena mientras la PWA está abierta; no hay Background Sync ni recepción de entrantes. La verificación de opt-in de clientes se hace en la PWA antes de encolar (endurecerla server-side está en el roadmap).
+- **Proveedores/campañas:** la cola offline limita medios a 2,5 MB; el bridge acepta hasta 8 MB y rate limit de 20 mensajes/min. El envío masivo no está pensado ni recomendado en esta arquitectura no oficial.
 
 ## Licencia y uso
 

@@ -13,3 +13,10 @@ public/sw.js.map
 public/swe-worker-*.js
 .DS_Store
 coverage
+
+# wa-bridge
+wa-bridge/dist
+wa-bridge/auth_info
+wa-bridge/.env
+wa-bridge/.env.local
+wa-bridge/session-meta.json

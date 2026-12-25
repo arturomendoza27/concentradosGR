@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Cloud,
@@ -355,16 +356,27 @@ function SettingsWorkspace() {
           </Card>
 
           <Card>
-            <CardHeader title="WhatsApp" description="Cómo se comparten documentos sin depender de la API de pago." />
+            <CardHeader
+              title="WhatsApp"
+              description="Compartir por wa.me, dispositivo vinculado con Baileys y cola offline."
+              action={<Badge tone={process.env.NEXT_PUBLIC_WHATSAPP_ENABLED === "true" ? "success" : "neutral"}>{process.env.NEXT_PUBLIC_WHATSAPP_ENABLED === "true" ? "Vinculable" : "Opcional"}</Badge>}
+            />
             <div className="space-y-2.5 p-5 pt-3 text-xs leading-relaxed text-ink/50 sm:p-6 sm:pt-3">
               <p className="flex items-start gap-2">
                 <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" aria-hidden />
-                Los pedidos, tickets y recordatorios usan enlaces <code className="rounded bg-stone-100 px-1">wa.me</code> y la Web Share API.
+                Los pedidos, tickets y recordatorios siempre se pueden compartir con enlaces <code className="rounded bg-stone-100 px-1">wa.me</code> y la Web Share API como respaldo manual.
               </p>
               <p className="flex items-start gap-2">
                 <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" aria-hidden />
-                Para envíos masivos o plantillas automáticas se necesita WhatsApp Cloud API (número verificado, plantillas aprobadas y costos por conversación). La arquitectura está documentada para conectarla después.
+                Si la integración está habilitada, puedes vincular el WhatsApp del negocio por QR y enviar desde la cola offline, incluso si el teléfono no tiene conexión en ese momento.
               </p>
+              <Link
+                href="/configuracion/whatsapp"
+                className="mt-1 inline-flex h-11 items-center gap-2 rounded-2xl border border-forest-700/15 bg-forest-50 px-4 text-sm font-semibold text-forest-800 transition hover:bg-forest-100"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden />
+                Configurar WhatsApp vinculado
+              </Link>
             </div>
           </Card>
 
